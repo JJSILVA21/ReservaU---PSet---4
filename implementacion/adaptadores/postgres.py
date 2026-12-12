@@ -3,11 +3,16 @@
 RepositorioPostgres cumple el puerto RepositorioReservas, igual que
 RepositorioMemoria y RepositorioSQLite: el servicio ReservaU no sabe qué base usa.
 Cada reserva ocupa una fila, con una columna por campo.
+
+AlmacenIdempotenciaPostgres tiene la misma interfaz que AlmacenIdempotencia, pero
+las claves Idempotency-Key se comparten entre instancias y sobreviven a reinicios.
 """
 from contextlib import contextmanager
+from json import dumps
 from threading import RLock
 
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
 from adaptadores.repositorios import COLUMNAS, LecturasDisponibilidad, a_fila, desde_fila
@@ -29,6 +34,16 @@ CREATE TABLE IF NOT EXISTS reservas (
 );
 CREATE INDEX IF NOT EXISTS reservas_estudiante ON reservas (estudiante);
 CREATE INDEX IF NOT EXISTS reservas_fecha ON reservas (fecha);
+
+CREATE TABLE IF NOT EXISTS idempotencia (
+    ruta       TEXT NOT NULL,
+    clave      TEXT NOT NULL,
+    firma      TEXT NOT NULL,
+    codigo     INTEGER NOT NULL,
+    respuesta  JSONB NOT NULL,
+    creada     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (ruta, clave)
+);
 """
 
 # Número fijo del bloqueo que evita que dos instancias creen el esquema a la vez.
@@ -95,6 +110,37 @@ class RepositorioPostgres(LecturasDisponibilidad):
         with self._pool.connection() as conexion:
             conexion.execute("SELECT 1")
         return True
+
+    def cerrar(self):
+        self._pool.close()
+
+
+class AlmacenIdempotenciaPostgres:
+    def __init__(self, dsn=None, pool=None):
+        # Pool propio: una solicitud retiene esta conexión mientras el repositorio
+        # usa otra; si compartieran el pool, podrían agotarlo entre las dos.
+        self._pool = pool or conectar(dsn)
+
+    def ejecutar(self, ruta, clave, cuerpo, operacion):
+        """Ejecuta operacion una sola vez por (ruta, clave) y repite la respuesta guardada."""
+        firma = dumps(cuerpo, sort_keys=True, separators=(",", ":"))
+        with self._pool.connection() as conexion, conexion.transaction():
+            # Un reintento simultáneo con la misma clave espera aquí, en cualquier instancia.
+            conexion.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                             (f"{ruta}\n{clave}",))
+            fila = conexion.execute(
+                "SELECT firma, codigo, respuesta FROM idempotencia WHERE ruta = %s AND clave = %s",
+                (ruta, clave)).fetchone()
+            if fila:
+                anterior, codigo, respuesta = fila
+                if anterior != firma:
+                    return 422, {"error": "La clave ya se usó con otro cuerpo."}
+                return codigo, respuesta
+            codigo, respuesta = operacion()
+            conexion.execute(
+                "INSERT INTO idempotencia (ruta, clave, firma, codigo, respuesta) "
+                "VALUES (%s, %s, %s, %s, %s)", (ruta, clave, firma, codigo, Jsonb(respuesta)))
+            return codigo, respuesta
 
     def cerrar(self):
         self._pool.close()
