@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from dominio.modelo import HorarioSede
 
@@ -14,6 +15,16 @@ class RelojSimulado:
         if type(minutos) is not int or minutos < 0:
             raise ValueError("Los minutos deben ser un entero no negativo.")
         self._momento += timedelta(minutes=minutos)
+
+
+class RelojSistema:
+    """Hora real de la sede, sin zona horaria, como la usa el dominio."""
+
+    def __init__(self, zona="America/Guayaquil"):
+        self._zona = ZoneInfo(zona)
+
+    def ahora(self):
+        return datetime.now(self._zona).replace(tzinfo=None, microsecond=0)
 
 
 class NotificadorCorreo:

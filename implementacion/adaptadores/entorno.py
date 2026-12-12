@@ -51,7 +51,7 @@ class EntornoSimulado(ReservaU):
                         entregados=deepcopy(self.avisos.entregados), pagos_pendientes=len(self.pagos.pendientes))
 
 
-def crear_servicio(backend="memoria", archivo=":memory:"):
+def crear_servicio(backend="memoria", archivo=":memory:", reloj=None):
     if backend == "memoria":
         repositorio = RepositorioMemoria()
     elif backend == "sqlite":
@@ -61,4 +61,4 @@ def crear_servicio(backend="memoria", archivo=":memory:"):
     sedes = {"NORTE": FabricaSedeNorte(), "SUR": FabricaSedeSur()}
     horarios = {sede: fabrica.crear_validador_horario() for sede, fabrica in sedes.items()}
     proveedores = {sede: fabrica.crear_notificador() for sede, fabrica in sedes.items()}
-    return EntornoSimulado(repositorio, RelojSimulado(), catalogo(), horarios, proveedores, PasarelaSimulada())
+    return EntornoSimulado(repositorio, reloj or RelojSimulado(), catalogo(), horarios, proveedores, PasarelaSimulada())
