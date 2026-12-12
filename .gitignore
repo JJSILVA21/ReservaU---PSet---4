@@ -1,0 +1,14 @@
+# Entornos virtuales de Python
+.venv/
+venv/
+
+# Archivos generados por Python
+__pycache__/
+*.pyc
+
+# Herramientas
+.pytest_cache/
+
+# Datos y secretos locales
+*.db
+.env
