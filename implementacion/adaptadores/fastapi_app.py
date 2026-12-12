@@ -179,10 +179,37 @@ def _registrar_errores(app):
         return _error(error.status_code, str(error.detail))
 
 
-def crear_app(servicio, idempotencia=None):
-    """idempotencia: almacén de claves compartido; por defecto uno en memoria."""
+def base_disponible(repositorio):
+    """True si el repositorio responde. Memoria y SQLite no tienen saludable()."""
+    verificar = getattr(repositorio, "saludable", None)
+    if verificar is None:
+        return True
+    try:
+        return bool(verificar())
+    except Exception:
+        return False
+
+
+def _router_operacion(servicio, entorno, sha):
+    """Rutas de operación: fuera de /v1 y /v2 porque no son parte del contrato."""
+    router = APIRouter(tags=["operación"])
+
+    @router.get("/health")
+    def health():
+        # Síncrona: consultar la base bloquea, FastAPI la ejecuta en un hilo aparte.
+        ok = base_disponible(servicio.repo)
+        return JSONResponse({"estado": "ok" if ok else "degradado", "entorno": entorno, "sha": sha},
+                            status_code=200 if ok else 503)
+
+    return router
+
+
+def crear_app(servicio, idempotencia=None, entorno="local", sha="desconocido"):
+    """idempotencia: almacén de claves compartido; por defecto uno en memoria.
+    entorno y sha: lo que informa GET /health sobre el despliegue."""
     app = FastAPI(title="ReservaU API", version="4.0.0")
     idempotencia = idempotencia or AlmacenIdempotencia()
+    app.include_router(_router_operacion(servicio, entorno, sha))
     for version in ("v1", "v2"):
         app.include_router(_router(version, servicio, idempotencia))
     _registrar_errores(app)
