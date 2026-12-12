@@ -1,6 +1,6 @@
 """Adaptador HTTP de entrada construido con FastAPI.
 
-Reemplaza el enrutamiento manual de ApiReservaU: cada endpoint del contrato
+Reemplaza al adaptador HTTP simulado (ApiReservaU): cada endpoint del contrato
 /v1 y /v2 es una ruta FastAPI que llama directo al servicio ReservaU.
 Los helpers del contrato (franja, representar, Parametros) se reutilizan
 para que los formatos y las validaciones de cada versión no cambien.

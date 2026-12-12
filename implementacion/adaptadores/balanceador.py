@@ -1,15 +1,26 @@
 from itertools import cycle
 from threading import Lock
 
-from adaptadores.api import AlmacenIdempotencia, ApiReservaU
+from fastapi.testclient import TestClient
+
+from adaptadores.api import AlmacenIdempotencia
 from adaptadores.entorno import crear_servicio
+from adaptadores.fastapi_app import crear_app
 
 
 class Instancia:
-    def __init__(self, nombre, api):
+    """Una réplica de la API FastAPI. El cliente en proceso envía solicitudes
+    HTTP reales a la app sin abrir un puerto."""
+
+    def __init__(self, nombre, app):
         self.nombre = nombre
-        self.api = api
+        self.cliente = TestClient(app)
         self.disponible = True
+
+    def recibir(self, metodo, ruta, cuerpo, cabeceras):
+        respuesta = self.cliente.request(metodo, ruta, headers=cabeceras,
+                                         json=cuerpo if metodo == "POST" else None)
+        return respuesta.status_code, respuesta.json()
 
     def saludable(self):
         return self.disponible
@@ -19,7 +30,7 @@ class Balanceador:
     def __init__(self, servicio):
         self.servicio = servicio
         compartido = AlmacenIdempotencia()
-        self.instancias = [Instancia(f"API-{i}", ApiReservaU(servicio, compartido))
+        self.instancias = [Instancia(f"API-{i}", crear_app(servicio, compartido))
                            for i in range(1, 4)]
         self.turnos = cycle(self.instancias)
         self.lock = Lock()
@@ -36,7 +47,7 @@ class Balanceador:
                     break
             else:
                 return 503, {"error": "Todas las instancias están caídas."}
-        codigo, respuesta = instancia.api.recibir(metodo, ruta, cuerpo, cabeceras or {})
+        codigo, respuesta = instancia.recibir(metodo, ruta, cuerpo, cabeceras or {})
         with self.lock:
             if self.fallo.get("ruta") == ruta and self.fallo.get("restantes", 0) and codigo < 300:
                 self.fallo["restantes"] -= 1

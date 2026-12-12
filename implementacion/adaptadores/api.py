@@ -1,9 +1,11 @@
+"""Piezas del contrato REST que comparte el adaptador FastAPI.
+
+El enrutamiento HTTP vive en adaptadores/fastapi_app.py; aquí quedan la
+idempotencia y las conversiones de franja entre /v1 y /v2.
+"""
 from copy import deepcopy
 from json import dumps
 from threading import Lock
-from urllib.parse import parse_qs, urlsplit
-
-from dominio.modelo import Conflicto
 
 
 class AlmacenIdempotencia:
@@ -56,80 +58,3 @@ def representar(version, respuesta):
         datos.update(hora=int(hora), minuto=int(minuto))
         return datos
     return respuesta
-
-
-class ApiReservaU:
-    def __init__(self, servicio, idempotencia):
-        self.servicio = servicio
-        self.idempotencia = idempotencia
-
-    def recibir(self, metodo, url, cuerpo, cabeceras):
-        partes = urlsplit(url)
-        elementos = partes.path.strip("/").split("/")
-        if len(elementos) < 2 or elementos[0] not in ("v1", "v2"):
-            return 404, {"error": "Ruta desconocida."}
-        version, *ruta = elementos
-        consulta = Parametros((k, v[-1]) for k, v in parse_qs(partes.query).items())
-        if not isinstance(cuerpo, dict):
-            return 422, {"error": "El cuerpo debe ser un objeto JSON."}
-        cuerpo = Parametros(cuerpo)
-        clave = cabeceras.get("Idempotency-Key")
-
-        def atender():
-            try:
-                codigo, resultado = self.operar(version, metodo, ruta, consulta, cuerpo, clave)
-                return codigo, representar(version, resultado)
-            except Conflicto as error:
-                return 409, {"error": str(error)}
-            except PermissionError as error:
-                return 403, {"error": str(error)}
-            except KeyError as error:
-                return 404, {"error": f"No se encontró {error.args[0]}."}
-            except (TypeError, ValueError) as error:
-                return 422, {"error": str(error)}
-
-        if version == "v2" and metodo == "POST" and ruta in (["reservas"], ["pagos"]):
-            if not isinstance(clave, str) or not clave.strip():
-                return 422, {"error": "Falta Idempotency-Key."}
-            return self.idempotencia.ejecutar(partes.path, clave, cuerpo, atender)
-        return atender()
-
-    def operar(self, version, metodo, ruta, consulta, cuerpo, clave):
-        servicio = self.servicio
-        rol = cuerpo.get("rol", "estudiante")
-        match metodo, ruta:
-            case "GET", ["disponibilidad"]:
-                inicio, duracion = franja(version, consulta)
-                return 200, servicio.buscar(consulta["nodo"], consulta["fecha"], inicio, duracion)
-            case "POST", ["reservas"]:
-                inicio, duracion = franja(version, cuerpo)
-                return 201, servicio.reservar(cuerpo["estudiante"], cuerpo["recurso"],
-                                              cuerpo["fecha"], inicio, duracion, rol)
-            case "GET", ["reservas"]:
-                return 200, servicio.mis_reservas(consulta["estudiante"])
-            case "GET", ["reservas", identificador]:
-                return 200, servicio.obtener(identificador)
-            case "POST", ["reservas", identificador, "cancelacion"]:
-                return 200, servicio.cancelar(identificador, cuerpo["estudiante"], rol)
-            case "POST", ["espera"]:
-                inicio, duracion = franja(version, cuerpo)
-                return 201, servicio.esperar(cuerpo["estudiante"], cuerpo["recurso"],
-                                             cuerpo["fecha"], inicio, duracion, rol)
-            case "GET", ["ofertas"]:
-                return 200, servicio.ofertas(consulta["estudiante"])
-            case "POST", ["ofertas", identificador, "aceptacion"]:
-                return 201, servicio.aceptar(identificador, cuerpo["estudiante"])
-            case "POST", ["pagos"] if version == "v2":
-                return 201, servicio.pagar(cuerpo["reserva_id"], cuerpo["monto"], clave)
-            case "POST", ["recurrentes"]:
-                inicio, duracion = franja(version, cuerpo)
-                return 201, servicio.recurrente(cuerpo["estudiante"], cuerpo["recurso"],
-                                                cuerpo["fecha"], inicio, duracion,
-                                                cuerpo.get("semanas", 2), cuerpo.get("equipo", []),
-                                                cuerpo.get("notas", ""), rol)
-            case "POST", ["bloqueos"]:
-                inicio, duracion = franja(version, cuerpo)
-                return 201, servicio.bloquear(cuerpo["estudiante"], cuerpo["motivo"], inicio,
-                                              duracion, cuerpo["destinos"], cuerpo.get("equipo", []), rol)
-            case _:
-                return 404, {"error": "Ruta desconocida."}
