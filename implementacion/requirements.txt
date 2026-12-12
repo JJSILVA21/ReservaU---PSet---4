@@ -3,3 +3,6 @@ uvicorn[standard]>=0.30,<1
 tzdata>=2024.1
 # Cliente HTTP en proceso que usa la simulación (balanceador.py)
 httpx>=0.27,<1
+# Driver de PostgreSQL y pool de conexiones (adaptadores/postgres.py)
+psycopg[binary]>=3.1,<4
+psycopg_pool>=3.2,<4
