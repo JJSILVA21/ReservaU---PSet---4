@@ -1,0 +1,10 @@
+# Lo que no debe entrar en la imagen de Docker
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.db
+.env
+Dockerfile
+.dockerignore
