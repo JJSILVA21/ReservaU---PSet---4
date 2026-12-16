@@ -1,0 +1,108 @@
+name: Rollback
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "SHA completo de la version a recuperar"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  verificar:
+    name: verificar
+    runs-on: ubuntu-latest
+    steps:
+      - name: Revisar que existan las imagenes
+        run: |
+          SHA="${{ inputs.sha }}"
+          if [ ${#SHA} -ne 40 ]; then
+            echo "ERROR: el SHA debe tener 40 caracteres."
+            exit 1
+          fi
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+          docker manifest inspect ghcr.io/$OWNER/reservau-api:$SHA > /dev/null
+          docker manifest inspect ghcr.io/$OWNER/reservau-web:$SHA > /dev/null
+
+  desplegar:
+    name: desplegar
+    needs: verificar
+    runs-on: ubuntu-latest
+    environment:
+      name: prod
+      url: ${{ vars.WEB_URL }}
+    concurrency:
+      group: desplegar-prod
+      cancel-in-progress: false
+    outputs:
+      api_url: ${{ steps.urls.outputs.api_url }}
+      web_url: ${{ steps.urls.outputs.web_url }}
+    steps:
+      - name: Mover el tag prod al SHA elegido
+        run: |
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+          docker buildx imagetools create -t ghcr.io/$OWNER/reservau-api:prod ghcr.io/$OWNER/reservau-api:${{ inputs.sha }}
+          docker buildx imagetools create -t ghcr.io/$OWNER/reservau-web:prod ghcr.io/$OWNER/reservau-web:${{ inputs.sha }}
+      - name: Desplegar en Render las imagenes existentes
+        env:
+          HOOK_API: ${{ secrets.RENDER_DEPLOY_HOOK_API }}
+          HOOK_WEB: ${{ secrets.RENDER_DEPLOY_HOOK_WEB }}
+        run: |
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          API_IMG=$(echo -n "ghcr.io/$OWNER/reservau-api:${{ inputs.sha }}" | sed 's/\//%2F/g; s/:/%3A/g')
+          WEB_IMG=$(echo -n "ghcr.io/$OWNER/reservau-web:${{ inputs.sha }}" | sed 's/\//%2F/g; s/:/%3A/g')
+          echo "Inicio del rollback: $(date -u)"
+          curl -fsS -X POST "$HOOK_API&imgURL=$API_IMG"
+          curl -fsS -X POST "$HOOK_WEB&imgURL=$WEB_IMG"
+      - name: URLs para humo
+        id: urls
+        run: |
+          echo "api_url=${{ vars.API_URL }}" >> $GITHUB_OUTPUT
+          echo "web_url=${{ vars.WEB_URL }}" >> $GITHUB_OUTPUT
+
+  humo:
+    name: humo
+    needs: desplegar
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Verificar SHA en /health y web con 200
+        env:
+          API_URL: ${{ needs.desplegar.outputs.api_url }}
+          WEB_URL: ${{ needs.desplegar.outputs.web_url }}
+          SHA_ESPERADO: ${{ inputs.sha }}
+        run: |
+          INICIO=$(date +%s)
+          LIMITE=$((INICIO + 300))
+          API_OK=no
+          WEB_OK=no
+          while [ $(date +%s) -lt $LIMITE ]; do
+            if [ "$API_OK" = "no" ]; then
+              SHA_HEALTH=$(curl -fsS --max-time 30 "$API_URL/health" | jq -r '.sha' || true)
+              echo "SHA en /health: $SHA_HEALTH"
+              if [ "$SHA_HEALTH" = "$SHA_ESPERADO" ]; then
+                API_OK=si
+              fi
+            fi
+            if [ "$WEB_OK" = "no" ]; then
+              CODIGO=$(curl -s -o /dev/null -w "%{http_code}" --max-time 30 "$WEB_URL" || true)
+              echo "Codigo de la web: $CODIGO"
+              if [ "$CODIGO" = "200" ]; then
+                WEB_OK=si
+              fi
+            fi
+            if [ "$API_OK" = "si" ] && [ "$WEB_OK" = "si" ]; then
+              echo "Rollback verificado en $(( $(date +%s) - INICIO )) segundos."
+              echo "Fin del rollback: $(date -u)"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "ERROR: API_OK=$API_OK WEB_OK=$WEB_OK"
+          exit 1
