@@ -52,12 +52,17 @@ class EntornoSimulado(ReservaU):
 
 
 def crear_servicio(backend="memoria", archivo=":memory:", reloj=None):
+    """archivo es la ruta SQLite o, con backend postgres, la URL de conexión."""
     if backend == "memoria":
         repositorio = RepositorioMemoria()
     elif backend == "sqlite":
         repositorio = RepositorioSQLite(archivo)
+    elif backend == "postgres":
+        # Importación tardía: la simulación y los otros backends no necesitan psycopg.
+        from adaptadores.postgres import RepositorioPostgres
+        repositorio = RepositorioPostgres(archivo)
     else:
-        raise ValueError("Elige memoria o sqlite.")
+        raise ValueError("Elige memoria, sqlite o postgres.")
     sedes = {"NORTE": FabricaSedeNorte(), "SUR": FabricaSedeSur()}
     horarios = {sede: fabrica.crear_validador_horario() for sede, fabrica in sedes.items()}
     proveedores = {sede: fabrica.crear_notificador() for sede, fabrica in sedes.items()}

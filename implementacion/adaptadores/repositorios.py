@@ -1,10 +1,31 @@
 import json
 import sqlite3
 from contextlib import contextmanager
-from dataclasses import asdict
 from threading import RLock
 
 from dominio.modelo import FabricaReservas, Franja, Reserva
+
+
+# Campos de una reserva tal como se guardan: uno por columna, sin objetos anidados.
+COLUMNAS = ("id", "estudiante", "rol", "recurso", "fecha", "inicio", "duracion_min",
+            "calendarios", "estado", "cambio", "notas")
+
+
+def a_fila(reserva):
+    """Convierte una Reserva del dominio en un dict plano listo para guardar."""
+    return dict(id=reserva.id, estudiante=reserva.estudiante, rol=reserva.rol,
+                recurso=reserva.recurso, fecha=reserva.franja.fecha,
+                inicio=reserva.franja.inicio, duracion_min=reserva.franja.duracion_min,
+                calendarios=list(reserva.calendarios), estado=reserva.estado,
+                cambio=reserva.cambio, notas=reserva.notas)
+
+
+def desde_fila(fila):
+    """Reconstruye la Reserva del tipo correcto a partir de un dict plano."""
+    tipo = Reserva if fila["rol"] == "bloqueo" else FabricaReservas.tipo(fila["rol"])
+    return tipo(fila["id"], fila["estudiante"], fila["rol"], fila["recurso"],
+                Franja(fila["fecha"], fila["inicio"], fila["duracion_min"]),
+                tuple(fila["calendarios"]), fila["estado"], fila["cambio"], fila["notas"])
 
 
 class LecturasDisponibilidad:
@@ -44,11 +65,7 @@ class RepositorioSQLite(LecturasDisponibilidad):
         with self._lock:
             reservas = {}
             for identificador, datos in self._db.execute("SELECT id, datos FROM reservas"):
-                campos = json.loads(datos)
-                campos["franja"] = Franja(**campos["franja"])
-                campos["calendarios"] = tuple(campos["calendarios"])
-                tipo = Reserva if campos["rol"] == "bloqueo" else FabricaReservas.tipo(campos["rol"])
-                reservas[identificador] = tipo(**campos)
+                reservas[identificador] = desde_fila(json.loads(datos))
             return reservas
 
     @contextmanager
@@ -62,7 +79,7 @@ class RepositorioSQLite(LecturasDisponibilidad):
                 for identificador, reserva in cambios.items():
                     if reserva != originales.get(identificador):
                         self._db.execute("INSERT OR REPLACE INTO reservas VALUES (?, ?)",
-                                         (identificador, json.dumps(asdict(reserva))))
+                                         (identificador, json.dumps(a_fila(reserva))))
                 self._db.commit()
             except BaseException:
                 self._db.rollback()
