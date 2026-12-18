@@ -245,6 +245,9 @@ class ReservaU:
             self._validar(estudiante, rol, espacio, franja, reservas)
             if self._libre(espacio, franja, reservas):
                 raise Conflicto("La franja está libre.")
+            if any(Calendario(unidad, reservas.values()).reservada_por(estudiante, franja)
+                   for unidad in espacio.unidades):
+                raise Conflicto("Ya tienes una reserva en esa franja.")
             lista = self.listas.setdefault((recurso, franja), ListaEspera(recurso, franja))
             lista.unir(estudiante, rol)
             return dict(estudiante=estudiante, recurso=recurso, estado="EN_ESPERA")
