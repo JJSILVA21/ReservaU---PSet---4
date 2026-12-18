@@ -41,3 +41,14 @@ def test_otra_persona_si_puede_unirse_a_la_lista_de_una_franja_ocupada(servicio)
     inscripcion = servicio.esperar("ana", "sala-1", FECHA, "18:00", 60)
 
     assert inscripcion["estado"] == "EN_ESPERA"
+
+
+def test_con_dos_personas_en_espera_solo_la_primera_recibe_la_oferta(servicio):
+    reserva = servicio.reservar("juan", "sala-1", FECHA, "18:00", 60)
+    servicio.esperar("ana", "sala-1", FECHA, "18:00", 60)
+    servicio.esperar("luz", "sala-1", FECHA, "18:00", 60)
+
+    servicio.cancelar(reserva["id"], "juan")
+
+    assert [o["estado"] for o in servicio.ofertas("ana")] == ["PENDIENTE"]
+    assert servicio.ofertas("luz") == []
