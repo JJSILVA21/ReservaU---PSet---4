@@ -4,7 +4,7 @@
 
 Elegimos el PSet 3 de Juan José Silva porque ya separaba las reglas del dominio, la coordinación de operaciones y los adaptadores. Los contratos de memoria y SQLite permiten contrastar PostgreSQL con dos implementaciones existentes. Los once escenarios de simulación ofrecen una referencia para comprobar que la migración conserva el comportamiento.
 
-**Estado al 16 de diciembre de 2026.** En `dev` (a7c0e2f) se pueden ejecutar la API y la simulación. La web y los flujos de despliegue aún no están integrados. Los siguientes enlaces apuntan a las propuestas en revisión.
+**Estado al 18 de diciembre de 2026.** En `dev` (a7c0e2f) se pueden ejecutar la API y la simulación. La web y los flujos de despliegue aún no están integrados. La interfaz Streamlit ([#25](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/25)) usa el cliente HTTP de la API v2 ([#23](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/23)) y dispone de un Dockerfile propio ([#28](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/28)). La guía de configuración de GitHub Actions y Render está en [#30](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/30).
 
 > **Pendiente antes de la entrega.** Al terminar la integración, completar este README con los PR fusionados y sus revisiones, la mediana de integración, las pruebas por nivel y sus tiempos, la cobertura y los dos ciclos TDD. Verificar los enlaces al pipeline verde, los servicios de Render, las imágenes de GHCR, la aprobación de producción y el rollback cronometrado con la restauración de main.
 
@@ -161,18 +161,18 @@ Solo las fusiones en `dev` cuentan en la segunda columna. Los enlaces de revisi�
 | Integrante | PR fusionados en dev | PR abiertos | Revisiones |
 |---|---|---|---|
 | Juan Espinosa Salazar (NotJD1) | [#1](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/1), [#2](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/2), [#3](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/3) | — | — |
-| Adrián Vásquez Caicedo | — | — | — |
-| Juan José Silva Campaña (JJSILVA21) | — | — | — |
-| Sergio Obando Mosquera (ser8743) | — | [#8](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/8), [#10](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/10) | [#1](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/1#pullrequestreview-6363231913), [#2](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/2#pullrequestreview-6363291524), [#3](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/3#pullrequestreview-6363311438) |
-| Martín Cevallos Salas (cevallosm5) | — | [#15](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/15), [#17](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/17) | [#8](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/8#pullrequestreview-6382225278), [#12](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/12#pullrequestreview-6382230375), [#13](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/13#pullrequestreview-6382234036) |
+| Adrián Vásquez Caicedo | — | [#23](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/23), [#25](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/25), [#28](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/28) | — |
+| Juan José Silva Campaña (JJSILVA21) | — | [#21](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/21), [#32](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/32), [#34](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/34) | — |
+| Sergio Obando Mosquera (ser8743) | — | [#8](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/8), [#10](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/10), [#30](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/30) | [#1](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/1#pullrequestreview-6363231913), [#2](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/2#pullrequestreview-6363291524), [#3](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/3#pullrequestreview-6363311438) |
+| Martín Cevallos Salas (cevallosm5) | — | [#15](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/15), [#17](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/17), [#19](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/19) | [#8](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/8#pullrequestreview-6382225278), [#12](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/12#pullrequestreview-6382230375), [#13](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/13#pullrequestreview-6382234036) |
 | Diana Echeverría Barzallo (Sorayaxoxo) | — | [#11](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/11), [#12](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/12), [#13](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/13) | — |
 
 ## Evidencias
 
 | Control | Evidencia y alcance |
 |---|---|
-| Integración continua | [Ejecución 1](https://github.com/JJSILVA21/ReservaU---PSet---4/actions/runs/49690123988) y [ejecución 2](https://github.com/JJSILVA21/ReservaU---PSet---4/actions/runs/49693309033) del PR #8 fallaron. En la segunda, `calidad` falló a los 41 s y `punta_a_punta` se omitió. No se ha registrado una ejecución verde. |
-| Corrección TDD | [#13](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/13) reproduce la inscripción del titular en su propia lista de espera. El commit `1bb24e5` reporta dos pruebas fallidas y una exitosa. Falta acreditar la corrección en verde y el segundo ciclo TDD en otro PR. |
+| Integración continua | [Ejecución 1](https://github.com/JJSILVA21/ReservaU---PSet---4/actions/runs/49690123988) y [ejecución 2](https://github.com/JJSILVA21/ReservaU---PSet---4/actions/runs/49693309033) del PR #8 fallaron. En la segunda, `calidad` falló a los 41 s y `punta_a_punta` se omitió. En la [ejecución 4](https://github.com/JJSILVA21/ReservaU---PSet---4/actions/runs/50384137287), pytest no encontró pruebas y la cobertura quedó en 0 %. Falta validar la suite integrada. |
+| Corrección TDD | [#13](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/13) reproduce la inscripción del titular en su propia lista de espera. El commit `1bb24e5` reporta dos pruebas fallidas y una exitosa. Tras la corrección pasaron las cuatro pruebas. Las capturas del PR documentan ambas fases. Queda por verificar el segundo ciclo en otro PR. |
 | Despliegue | [#8](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/8) propone desplegar automáticamente en dev y exigir aprobación independiente en prod. No se ha verificado una aprobación de producción. |
 | Recuperación | [#10](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/10) propone `rollback.yml`. La ejecución en producción, su duración y la restauración del último SHA de main siguen sin evidencia. |
 
@@ -215,11 +215,11 @@ docker compose -p reservau down
 
 | Nivel | Resultado reportado en la rama | Tiempo de la suite |
 |---|---|---|
-| Unitarias | [#13](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/13) · 3 casos de regresión, 2 fallidos y 1 exitoso en la fase roja | Sin medición publicada |
-| Integración | [#12](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/12) · 4 pruebas de pagos exitosas | Sin medición publicada |
+| Unitarias | [#21](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/21) · 4 pruebas exitosas | 0,02 s |
+| Integración | [#32](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/32) · 15 pruebas exitosas con una advertencia. [#12](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/12) · 4 pruebas de pagos exitosas | 1,11 s para el #32 |
 | Punta a punta | [#11](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/11) · 13 pruebas exitosas y 7 excluidas por el marcador | Sin medición publicada |
 
-Estos recuentos provienen de ejecuciones distintas. Los 41 segundos de `calidad` incluyen otras tareas y no representan la duración de las pruebas.
+Estos recuentos provienen de ejecuciones distintas. El [#34](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/34) reporta 18 pruebas exitosas con PostgreSQL temporal y una cobertura local del **90,51 %** al combinar los cambios de los PR #21, #32 y #34. La medición supera el mínimo del 80 % y queda pendiente de confirmación en CI.
 
 ### Escenarios del PSet 3
 
