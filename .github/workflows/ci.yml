@@ -41,7 +41,7 @@ jobs:
       TEST_DATABASE_URL: postgresql://reservau:reservau@localhost:5432/reservau
     defaults:
       run:
-        working-directory: implementaciongit add .github/workflows/ci.yml
+        working-directory: implementacion
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
