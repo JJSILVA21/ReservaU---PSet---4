@@ -4,7 +4,8 @@ Dos aplicaciones FastAPI independientes comparten la misma base PostgreSQL y la
 misma pasarela de pagos (un servicio externo único). El reintento que llega a la
 segunda instancia no debe cobrar dos veces ni crear una segunda reserva.
 
-Requiere DATABASE_URL apuntando a una base de pruebas: las tablas se vacían.
+Requiere TEST_DATABASE_URL apuntando a una base exclusiva de pruebas en un host
+local: las tablas se vacían antes de cada prueba.
 """
 import os
 import uuid
@@ -14,16 +15,19 @@ from threading import Barrier
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
+from psycopg.conninfo import conninfo_to_dict
 
 from adaptadores.entorno import crear_servicio
 from adaptadores.externos import PasarelaSimulada, RelojSimulado
 from adaptadores.fastapi_app import crear_app
 from adaptadores.postgres import AlmacenIdempotenciaPostgres, conectar
 
-DATABASE_URL = os.environ.get("DATABASE_URL")
+TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
+HOSTS_LOCALES = {"localhost", "127.0.0.1", "::1", "db", "postgres", "host.docker.internal"}
 FECHA = "2026-12-02"
 
-pytestmark = pytest.mark.skipif(not DATABASE_URL, reason="Requiere DATABASE_URL de PostgreSQL.")
+pytestmark = pytest.mark.skipif(not TEST_DATABASE_URL,
+                                reason="Requiere TEST_DATABASE_URL de una base PostgreSQL de pruebas.")
 
 
 class PasarelaContadora(PasarelaSimulada):
@@ -74,12 +78,20 @@ class CaidaAntesDeResponder:
         raise ConnectionResetError("La instancia A se cayó antes de responder.")
 
 
+def validar_base_de_pruebas(url):
+    """Evita vaciar una base remota, como las de Render en dev o prod."""
+    host = conninfo_to_dict(url).get("host") or "localhost"
+    if host not in HOSTS_LOCALES:
+        pytest.fail(f"TEST_DATABASE_URL apunta a {host}; solo se permite una base local de pruebas.")
+
+
 @pytest.fixture
 def base():
-    conectar(DATABASE_URL).close()
-    with psycopg.connect(DATABASE_URL, autocommit=True) as conexion:
-        conexion.execute("TRUNCATE reservas, idempotencia")
-    return DATABASE_URL
+    validar_base_de_pruebas(TEST_DATABASE_URL)
+    conectar(TEST_DATABASE_URL).close()
+    with psycopg.connect(TEST_DATABASE_URL, autocommit=True) as conexion:
+        conexion.execute("TRUNCATE reservas, idempotencia RESTART IDENTITY")
+    return TEST_DATABASE_URL
 
 
 @pytest.fixture
