@@ -84,7 +84,7 @@ def test_escenario_4_cancelacion_ofrece_la_franja_y_la_oferta_se_acepta(cliente,
     assert "sala-1" not in cliente.buscar("sala-1")
 
 
-def test_escenario_7_reenviar_la_misma_solicitud_no_duplica_reserva_ni_cobro(cliente, persona):
+def test_escenario_7_reenviar_la_misma_solicitud_no_duplica_la_reserva(cliente, persona):
     luz = persona("luz")
     clave = nueva_clave()
 
