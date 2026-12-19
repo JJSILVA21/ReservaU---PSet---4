@@ -56,12 +56,14 @@ El deploy hook está en Render → servicio → *Settings* → *Deploy Hook*. Es
 
 Todos los servicios son **Existing Image**, plan **Free**.
 
-| Servicio | Imagen | Variables de entorno | Health check |
+| Servicio | URL | Variables de entorno | Health check |
 |---|---|---|---|
-| `reservau-apidev` | `ghcr.io/jjsilva21/reservau-api:dev` | `RESERVAU_BACKEND=postgres`, `DATABASE_URL` (base dev), `APP_ENV=dev` | `/health` |
-| `reservau-webdev` | `ghcr.io/jjsilva21/reservau-web:dev` | `API_URL` (URL de la API dev), `APP_ENV=dev` | – |
-| `reservau-apiprod` | `ghcr.io/jjsilva21/reservau-api:prod` | `RESERVAU_BACKEND=postgres`, `DATABASE_URL` (base prod), `APP_ENV=prod` | `/health` |
-| `reservau-webprod` | `ghcr.io/jjsilva21/reservau-web:prod` | `API_URL` (URL de la API prod), `APP_ENV=prod` | – |
+| `reservau-apidev` | https://reservau-apidev.onrender.com | `RESERVAU_BACKEND=postgres`, `DATABASE_URL` (base dev), `APP_ENV=dev` | `/health` |
+| `reservau-webdev` | https://reservau-webdev.onrender.com | `API_URL` (URL de la API dev), `APP_ENV=dev` | – |
+| `reservau-apiprod` | https://reservau-apiprod.onrender.com | `RESERVAU_BACKEND=postgres`, `DATABASE_URL` (base prod), `APP_ENV=prod` | `/health` |
+| `reservau-webprod` | https://reservau-webprod.onrender.com | `API_URL` (URL de la API prod), `APP_ENV=prod` | – |
+
+Los servicios se crearon con la imagen de tag `dev` como imagen inicial. Después, el job `desplegar` siempre despliega la imagen del SHA del commit mediante el parámetro `imgURL` del deploy hook, así que la versión que corre en cada ambiente es la que devuelve `/health` en el campo `sha`.
 
 Cada ambiente tiene su propia base de datos. Render da una base gratuita por cuenta, así que las dos bases están en cuentas distintas. El ambiente cuya base está en otra cuenta usa su **External Database URL**.
 
@@ -69,15 +71,20 @@ Cada ambiente tiene su propia base de datos. Render da una base gratuita por cue
 
 ## 6. Protección de ramas
 
-- `dev`: exige los checks `calidad` y `punta_a_punta`.
-- `main`: exige los checks `origen`, `calidad` y `punta_a_punta`.
+En `dev` y en `main`:
+
+- Se bloquea el push directo, el push forzado y la eliminación de la rama.
+- Se exige al menos una aprobación de otro integrante.
+- Nadie, incluidos los administradores, puede saltarse estas reglas.
+- `dev` exige los checks `calidad` y `punta_a_punta`.
+- `main` exige los checks `origen`, `calidad` y `punta_a_punta`.
 
 ## 7. Rollback
 
 Siempre se hace con el workflow, nunca desde el panel de Render.
 
 1. Actions → **Rollback** → *Run workflow*.
-2. Escribir el SHA completo de la versión a recuperar.
+2. Escribir el SHA completo de la versión a recuperar. El workflow rechaza cualquier valor que no tenga exactamente 40 caracteres hexadecimales en minúsculas.
 3. Otro integrante aprueba el ambiente `prod`.
 4. El workflow mueve el tag `prod` a ese SHA, despliega con `imgURL` sin reconstruir y corre `humo`.
 5. Para volver a la última versión de `main`, se corre otra vez el workflow **Rollback** con el SHA del último commit de `main`. No hace falta un push ni reconstruir: la imagen de ese SHA ya existe en ghcr.io, y el despliegue también pasa por la aprobación de `prod` y por `humo`.
