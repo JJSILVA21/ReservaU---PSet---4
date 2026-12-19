@@ -5,21 +5,22 @@ from dominio.modelo import (
     Bloqueo, Calendario, Conflicto, FabricaReservas, Franja, ListaEspera,
     Recurso, Reserva, ReservaRecurrenteBuilder, suspension_vigente,
 )
-from casos_de_uso.eventos import CacheDisponibilidad, ColaNotificaciones, Eventos, Pagos
-from casos_de_uso.puertos import RepositorioReservas, Reloj
+from casos_de_uso.eventos import Eventos
+from casos_de_uso.puertos import Cache, GestorPagos, Notificaciones, RepositorioReservas, Reloj
 
 
 class ReservaU:
     ventana_coincidencia_segundos = 0.05
 
-    def __init__(self, repositorio: RepositorioReservas, reloj: Reloj, campus, horarios, proveedores, pasarela):
+    def __init__(self, repositorio: RepositorioReservas, reloj: Reloj, campus, horarios,
+                 cache: Cache, avisos: Notificaciones, pagos: GestorPagos):
         self.repo = repositorio
         self.reloj = reloj
         self.nodos = {n.id: n for raiz in campus for n in raiz.recorrer()}
         self.horarios = horarios
-        self.cache = CacheDisponibilidad(reloj)
-        self.avisos = ColaNotificaciones(proveedores)
-        self.pagos = Pagos(pasarela)
+        self.cache = cache
+        self.avisos = avisos
+        self.pagos = pagos
         self.cobrar_garantia = self.pagar
         self.listas = {}
         self.siguiente_oferta = 1
@@ -163,7 +164,7 @@ class ReservaU:
         reserva = evento.reserva
         self.eventos.publicar(evento.nombre, reserva)
         with self.lock_pagos:
-            self.pagos.pendientes.append((reserva.id, reserva.estado))
+            self.pagos.solicitar_liquidacion(reserva.id, reserva.estado)
         self._aviso(reserva, f"Reserva {reserva.id}: {reserva.estado}.")
 
     def cancelar(self, reserva_id, estudiante, rol="estudiante"):
