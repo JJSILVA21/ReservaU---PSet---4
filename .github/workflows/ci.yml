@@ -1,0 +1,235 @@
+name: CI-CD
+
+on:
+  pull_request:
+    branches: [dev, main]
+  push:
+    branches: [dev, main]
+
+permissions:
+  contents: read
+
+jobs:
+  origen:
+    name: origen
+    if: github.event_name == 'pull_request' && github.base_ref == 'main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verificar que el PR viene de dev
+        run: |
+          if [ "${{ github.head_ref }}" != "dev" ]; then
+            echo "ERROR: main solo acepta pull requests desde dev."
+            exit 1
+          fi
+          echo "OK: el PR viene de dev."
+
+  calidad:
+    name: calidad
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: reservau
+          POSTGRES_PASSWORD: reservau
+          POSTGRES_DB: reservau
+        ports:
+          - 5432:5432
+        options: --health-cmd "pg_isready -U reservau" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://reservau:reservau@localhost:5432/reservau
+      TEST_DATABASE_URL: postgresql://reservau:reservau@localhost:5432/reservau
+    defaults:
+      run:
+        working-directory: implementacion
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Instalar dependencias
+        run: |
+          pip install -r requirements.txt
+          pip install ruff pytest pytest-cov
+      - name: Ruff
+        run: ruff check .
+      - name: Pruebas unitarias e integracion con cobertura
+        run: pytest -m "not e2e" --cov=dominio --cov=casos_de_uso --cov-report=term-missing --cov-fail-under=80
+
+  punta_a_punta:
+    name: punta_a_punta
+    needs: calidad
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Levantar Docker Compose
+        run: docker compose up -d --build
+      - name: Esperar a la API
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8000/health; then
+              exit 0
+            fi
+            sleep 3
+          done
+          docker compose logs
+          exit 1
+      - name: Instalar dependencias
+        working-directory: implementacion
+        run: |
+          pip install -r requirements.txt
+          pip install pytest
+      - name: Pruebas de punta a punta
+        working-directory: implementacion
+        env:
+          API_URL: http://localhost:8000
+        run: pytest -m e2e
+      - name: Logs si falla
+        if: failure()
+        run: docker compose logs
+      - name: Apagar Docker Compose
+        if: always()
+        run: docker compose down -v
+
+  publicar:
+    name: publicar
+    if: github.event_name == 'push'
+    needs: [calidad, punta_a_punta]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: reservau
+          POSTGRES_PASSWORD: reservau
+          POSTGRES_DB: reservau
+        ports:
+          - 5432:5432
+        options: --health-cmd "pg_isready -U reservau" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Nombres de las imagenes
+        run: |
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          if [ "${{ github.ref_name }}" = "main" ]; then
+            AMBIENTE=prod
+          else
+            AMBIENTE=dev
+          fi
+          echo "API_IMAGE=ghcr.io/$OWNER/reservau-api" >> $GITHUB_ENV
+          echo "WEB_IMAGE=ghcr.io/$OWNER/reservau-web" >> $GITHUB_ENV
+          echo "AMBIENTE=$AMBIENTE" >> $GITHUB_ENV
+      - name: Construir imagen de la API
+        run: docker build --build-arg GIT_SHA=${{ github.sha }} -t $API_IMAGE:${{ github.sha }} -t $API_IMAGE:$AMBIENTE implementacion
+      - name: Construir imagen de la web
+        run: docker build -t $WEB_IMAGE:${{ github.sha }} -t $WEB_IMAGE:$AMBIENTE web
+      - name: Validar /health con docker run
+        run: |
+          docker run -d --name api-prueba --network host -e PORT=8000 -e APP_ENV=$AMBIENTE -e RESERVAU_BACKEND=postgres -e DATABASE_URL=postgresql://reservau:reservau@localhost:5432/reservau $API_IMAGE:${{ github.sha }}
+          for i in $(seq 1 20); do
+            RESPUESTA=$(curl -fsS http://localhost:8000/health || true)
+            if [ -n "$RESPUESTA" ]; then
+              echo "$RESPUESTA"
+              SHA_HEALTH=$(echo "$RESPUESTA" | jq -r '.sha')
+              if [ "$SHA_HEALTH" = "${{ github.sha }}" ]; then
+                docker rm -f api-prueba
+                exit 0
+              fi
+              echo "ERROR: /health devolvio $SHA_HEALTH"
+              docker logs api-prueba
+              exit 1
+            fi
+            sleep 2
+          done
+          docker logs api-prueba
+          exit 1
+      - name: Iniciar sesion en ghcr.io
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publicar imagenes
+        run: |
+          docker push $API_IMAGE:${{ github.sha }}
+          docker push $API_IMAGE:$AMBIENTE
+          docker push $WEB_IMAGE:${{ github.sha }}
+          docker push $WEB_IMAGE:$AMBIENTE
+
+  desplegar:
+    name: desplegar
+    if: github.event_name == 'push'
+    needs: publicar
+    runs-on: ubuntu-latest
+    environment:
+      name: ${{ github.ref_name == 'main' && 'prod' || 'dev' }}
+      url: ${{ vars.WEB_URL }}
+    concurrency:
+      group: desplegar-${{ github.ref_name == 'main' && 'prod' || 'dev' }}
+      cancel-in-progress: false
+    outputs:
+      api_url: ${{ steps.urls.outputs.api_url }}
+      web_url: ${{ steps.urls.outputs.web_url }}
+    steps:
+      - name: Desplegar en Render por SHA
+        env:
+          HOOK_API: ${{ secrets.RENDER_DEPLOY_HOOK_API }}
+          HOOK_WEB: ${{ secrets.RENDER_DEPLOY_HOOK_WEB }}
+        run: |
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          API_IMG=$(echo -n "ghcr.io/$OWNER/reservau-api:${{ github.sha }}" | sed 's/\//%2F/g; s/:/%3A/g')
+          WEB_IMG=$(echo -n "ghcr.io/$OWNER/reservau-web:${{ github.sha }}" | sed 's/\//%2F/g; s/:/%3A/g')
+          curl -fsS -X POST "$HOOK_API&imgURL=$API_IMG"
+          curl -fsS -X POST "$HOOK_WEB&imgURL=$WEB_IMG"
+      - name: URLs para humo
+        id: urls
+        run: |
+          echo "api_url=${{ vars.API_URL }}" >> $GITHUB_OUTPUT
+          echo "web_url=${{ vars.WEB_URL }}" >> $GITHUB_OUTPUT
+
+  humo:
+    name: humo
+    if: github.event_name == 'push'
+    needs: desplegar
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Verificar SHA en /health y web con 200
+        env:
+          API_URL: ${{ needs.desplegar.outputs.api_url }}
+          WEB_URL: ${{ needs.desplegar.outputs.web_url }}
+          SHA_ESPERADO: ${{ github.sha }}
+        run: |
+          INICIO=$(date +%s)
+          LIMITE=$((INICIO + 300))
+          API_OK=no
+          WEB_OK=no
+          while [ $(date +%s) -lt $LIMITE ]; do
+            if [ "$API_OK" = "no" ]; then
+              SHA_HEALTH=$(curl -fsS --max-time 30 "$API_URL/health" | jq -r '.sha' || true)
+              echo "SHA en /health: $SHA_HEALTH"
+              if [ "$SHA_HEALTH" = "$SHA_ESPERADO" ]; then
+                API_OK=si
+              fi
+            fi
+            if [ "$WEB_OK" = "no" ]; then
+              CODIGO=$(curl -s -o /dev/null -w "%{http_code}" --max-time 30 "$WEB_URL" || true)
+              echo "Codigo de la web: $CODIGO"
+              if [ "$CODIGO" = "200" ]; then
+                WEB_OK=si
+              fi
+            fi
+            if [ "$API_OK" = "si" ] && [ "$WEB_OK" = "si" ]; then
+              echo "OK en $(( $(date +%s) - INICIO )) segundos."
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "ERROR: API_OK=$API_OK WEB_OK=$WEB_OK"
+          exit 1
