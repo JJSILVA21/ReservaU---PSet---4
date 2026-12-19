@@ -73,13 +73,13 @@ class Dinero:
 
 
 class SinPrioridad:
-    def permite_reservar(self, franja):
-        return franja.minuto >= REGLAS.hora_prioridad * 60
+    def tiene_prioridad(self, franja):
+        return False
 
 
 class PrioridadAntesDeLas18:
-    def permite_reservar(self, franja):
-        return True
+    def tiene_prioridad(self, franja):
+        return franja.minuto < REGLAS.hora_prioridad * 60
 
 
 class PoliticaCancelacion:
