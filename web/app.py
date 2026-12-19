@@ -104,7 +104,7 @@ with tabs[1]:
         if res is not None:
             st.success("Reserva procesada.")
             st.json(res)
-
+            st.session_state["idemp_reserva"] = str(uuid.uuid4())
 with tabs[2]:
     st.subheader("Mis reservas")
     if st.button("Actualizar mis reservas"):
@@ -152,6 +152,7 @@ with tabs[3]:
         if res is not None:
             st.success("Pago procesado.")
             st.json(res)
+            st.session_state["idemp_pago"] = str(uuid.uuid4())
 
 with tabs[4]:
     st.subheader("Unirse a lista de espera")
