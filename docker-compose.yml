@@ -29,3 +29,14 @@ services:
     depends_on:
       db:
         condition: service_healthy
+
+  web:
+    build:
+      context: web
+    environment:
+      API_URL: http://api:8000
+      PORT: 8501
+    ports:
+      - "8501:8501"
+    depends_on:
+      - api
