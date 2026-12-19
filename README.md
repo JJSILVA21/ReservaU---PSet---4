@@ -4,15 +4,29 @@
 
 Elegimos el PSet 3 de Juan José Silva porque ya separaba las reglas del dominio, la coordinación de operaciones y los adaptadores. Los contratos de memoria y SQLite permiten contrastar PostgreSQL con dos implementaciones existentes. Los once escenarios de simulación ofrecen una referencia para comprobar que la migración conserva el comportamiento.
 
-**Estado al 18 de diciembre de 2026.** En `dev` (a7c0e2f) se pueden ejecutar la API y la simulación. La web y los flujos de despliegue aún no están integrados. La interfaz Streamlit ([#25](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/25)) usa el cliente HTTP de la API v2 ([#23](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/23)) y dispone de un Dockerfile propio ([#28](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/28)). La guía de configuración de GitHub Actions y Render está en [#30](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/30).
+La [web de producción](https://reservau-webprod.onrender.com) permite consultar disponibilidad, reservar y cancelar, gestionar garantías, inscribirse en espera y aceptar ofertas. Los capitanes pueden solicitar series y los administradores gestionar bloqueos. La barra lateral selecciona un usuario de demostración sin autenticación. Streamlit llama a FastAPI por HTTP v2. Los clientes v1 siguen usando las mismas reservas.
 
-> **Pendiente antes de la entrega.** Al terminar la integración, completar este README con los PR fusionados y sus revisiones, la mediana de integración, las pruebas por nivel y sus tiempos, la cobertura y los dos ciclos TDD. Verificar los enlaces al pipeline verde, los servicios de Render, las imágenes de GHCR, la aprobación de producción y el rollback cronometrado con la restauración de main.
+[Requerimientos](08-requerimientos-pset4.pdf) · [Despliegue](09-despliegue.pdf) · [Flujo de desarrollo](10-flujo-desarrollo.pdf) · [Arquitectura hexagonal](11-arquitectura-hexagonal.pdf) · [Configuración de CI/CD](docs/ci-cd.md)
 
-- [#15](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/15) · Requerimientos consolidados de ReservaU.
-- [#17](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/17) · Despliegue, flujo de desarrollo y arquitectura hexagonal.
-- [Simulación](implementacion/simulacion.py) · [Pruebas](#pruebas) · [Contribuciones](#contribuciones) · [Evidencias](#evidencias) · [Análisis de diseño](#análisis-de-diseño)
+[Pruebas](#pruebas) · [Contribuciones](#contribuciones) · [Evidencias](#evidencias) · [Decisiones](#decisiones-de-operación) · [Análisis](#análisis-de-diseño) · [Incidentes](#verificación-por-incidente)
 
-## Cómo ejecutar la API
+## Inicio rápido con Docker Compose
+
+Con Git, Docker y Compose v2, ejecutar en Bash:
+
+```bash
+git clone https://github.com/JJSILVA21/ReservaU---PSet---4.git
+cd ReservaU---PSet---4
+GIT_SHA=$(git rev-parse HEAD) docker compose up -d --build
+docker compose ps
+curl --retry 15 --retry-connrefused --retry-delay 2 -fsS http://localhost:8000/health
+```
+
+[Compose](docker-compose.yml) inicia PostgreSQL 16, la [API](http://localhost:8000/docs) y la [web](http://localhost:8501). Esperar a que la base esté sana y la API responda con estado `ok`. Abrir la web, seleccionar un estudiante y consultar una fecha futura. Para detener el conjunto, ejecutar `docker compose down` desde la raíz.
+
+Los valores locales predeterminados funcionan sin `.env`. Para personalizarlos, consultar [.env.example](.env.example). La web resuelve `http://api:8000` dentro de la red de Compose. Los hooks de Render solo se configuran en GitHub Environments.
+
+## Cómo ejecutar la API sin Compose
 
 La API está hecha con FastAPI y se sirve con Uvicorn. Desde la raíz del repositorio:
 
@@ -62,7 +76,7 @@ En el PSet 3, `ApiReservaU` simulaba el adaptador HTTP: recibía el método y la
 - Las rutas son funciones síncronas: FastAPI las ejecuta en hilos, y los locks del servicio no bloquean el servidor.
 - En la simulación, cada instancia del balanceador es una app FastAPI que recibe solicitudes HTTP reales mediante un cliente en proceso, sin abrir un puerto.
 
-## Repositorio PostgreSQL `#pset4`
+## Repositorio PostgreSQL
 
 Con `RESERVAU_BACKEND=postgres`, la API guarda las reservas y las claves `Idempotency-Key` en PostgreSQL (`adaptadores/postgres.py`). Así varias réplicas de la API comparten los mismos datos y nada se pierde al reiniciar. La simulación sigue usando memoria y SQLite, y no necesita PostgreSQL.
 
@@ -106,14 +120,14 @@ Tiene índices por `estudiante` (para "mis reservas") y por `fecha` (para la dis
 
 La conversión entre `Reserva` y fila (`a_fila`, `desde_fila` en `adaptadores/repositorios.py`) la comparten SQLite y PostgreSQL.
 
-## Health y Docker `#pset4`
+## Health y Docker
 
 ### `GET /health`
 
 Informa el estado del despliegue. No lleva versión porque no es parte del contrato `/v1` y `/v2`.
 
 ```json
-{"estado": "ok", "entorno": "produccion", "sha": "0f059cd"}
+{"estado": "ok", "entorno": "prod", "sha": "92c6784264587e60bc888cb19b454be0270cd017"}
 ```
 
 | Campo | De dónde sale |
@@ -156,92 +170,106 @@ En PowerShell, el SHA se obtiene igual: `--build-arg GIT_SHA=$(git rev-parse --s
 
 ## Contribuciones
 
-Solo las fusiones en `dev` cuentan en la segunda columna. Los enlaces de revisión llevan al comentario o a la aprobación de cada integrante. Una raya indica que no se ha verificado evidencia en esta revisión del repositorio.
+Corte del [PR #49](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/49). La segunda columna incluye los 24 PR fusionados en `dev`. La tercera enlaza comentarios de revisión en PR de otros integrantes, incluidas las promociones a `main`. La raya indica que no encontramos una revisión comentada al corte.
 
-| Integrante | PR fusionados en dev | PR abiertos | Revisiones |
-|---|---|---|---|
-| Juan Espinosa Salazar (NotJD1) | [#1](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/1), [#2](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/2), [#3](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/3) | — | — |
-| Adrián Vásquez Caicedo | — | [#23](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/23), [#25](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/25), [#28](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/28) | — |
-| Juan José Silva Campaña (JJSILVA21) | — | [#21](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/21), [#32](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/32), [#34](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/34) | — |
-| Sergio Obando Mosquera (ser8743) | — | [#8](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/8), [#10](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/10), [#30](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/30) | [#1](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/1#pullrequestreview-6363231913), [#2](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/2#pullrequestreview-6363291524), [#3](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/3#pullrequestreview-6363311438) |
-| Martín Cevallos Salas (cevallosm5) | — | [#15](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/15), [#17](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/17), [#19](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/19) | [#8](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/8#pullrequestreview-6382225278), [#12](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/12#pullrequestreview-6382230375), [#13](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/13#pullrequestreview-6382234036) |
-| Diana Echeverría Barzallo (Sorayaxoxo) | — | [#11](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/11), [#12](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/12), [#13](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/13) | — |
+| Integrante | PR fusionados en dev | Revisiones con comentarios |
+|---|---|---|
+| Juan Espinosa Salazar (NotJD1) | [#1](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/1), [#2](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/2), [#3](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/3) | — |
+| Adrián Vásquez Caicedo (GuitarSamo17) | [#23](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/23), [#25](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/25), [#28](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/28) | [#10](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/10#discussion_r4980173485), [#12](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/12#discussion_r4980149736), [#13](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/13#discussion_r4980083019) |
+| Juan José Silva Campaña (JJSILVA21) | [#21](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/21), [#32](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/32), [#34](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/34), [#36](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/36), [#40](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/40), [#43](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/43), [#46](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/46) | [#11](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/11#discussion_r4978472379), [#12](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/12#discussion_r4978222577), [#15](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/15#pullrequestreview-6420205680), [#17](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/17#pullrequestreview-6420231801), [#23](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/23#pullrequestreview-6418473057), [#28](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/28#pullrequestreview-6420291636), [#30](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/30#pullrequestreview-6421167345), [#38](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/38#pullrequestreview-6420453041), [#41](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/41#pullrequestreview-6421178052), [#44](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/44#pullrequestreview-6421164414) |
+| Sergio Obando Mosquera (ser8743) | [#8](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/8), [#10](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/10), [#30](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/30), [#38](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/38) | [#1](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/1#discussion_r4939403169), [#2](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/2#discussion_r4939455148), [#3](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/3#discussion_r4939473044), [#11](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/11#discussion_r4982325812), [#36](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/36#discussion_r4985148765), [#43](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/43#discussion_r4985885138), [#46](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/46#discussion_r4985806587) |
+| Martín Cevallos Salas (cevallosm5) | [#15](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/15), [#17](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/17), [#19](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/19) | [#8](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/8#pullrequestreview-6382225278), [#12](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/12#pullrequestreview-6382230375), [#13](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/13#pullrequestreview-6382234036) |
+| Diana Echeverría Barzallo (Sorayaxoxo) | [#11](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/11), [#12](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/12), [#13](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/13), [#41](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/41) | [#8](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/8#pullrequestreview-6416703905), [#10](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/10#pullrequestreview-6416703693), [#21](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/21#pullrequestreview-6416703115), [#25](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/25#pullrequestreview-6420149923), [#28](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/28#pullrequestreview-6420533571), [#30](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/30#pullrequestreview-6416703376), [#32](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/32#pullrequestreview-6419630836), [#34](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/34#pullrequestreview-6419635009), [#40](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/40#pullrequestreview-6420759111), [#49](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/49#pullrequestreview-6421282118) |
 
 ## Evidencias
 
-| Control | Evidencia y alcance |
+| Comprobación | Resultado |
 |---|---|
-| Integración continua | [Ejecución 1](https://github.com/JJSILVA21/ReservaU---PSet---4/actions/runs/49690123988) y [ejecución 2](https://github.com/JJSILVA21/ReservaU---PSet---4/actions/runs/49693309033) del PR #8 fallaron. En la segunda, `calidad` falló a los 41 s y `punta_a_punta` se omitió. En la [ejecución 4](https://github.com/JJSILVA21/ReservaU---PSet---4/actions/runs/50384137287), pytest no encontró pruebas y la cobertura quedó en 0 %. Falta validar la suite integrada. |
-| Corrección TDD | [#13](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/13) reproduce la inscripción del titular en su propia lista de espera. El commit `1bb24e5` reporta dos pruebas fallidas y una exitosa. Tras la corrección pasaron las cuatro pruebas. Las capturas del PR documentan ambas fases. Queda por verificar el segundo ciclo en otro PR. |
-| Despliegue | [#8](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/8) propone desplegar automáticamente en dev y exigir aprobación independiente en prod. No se ha verificado una aprobación de producción. |
-| Recuperación | [#10](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/10) propone `rollback.yml`. La ejecución en producción, su duración y la restauración del último SHA de main siguen sin evidencia. |
+| TDD [#43](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/43) · RF-05 | [Rojo](https://github.com/JJSILVA21/ReservaU---PSet---4/commit/29dd588) con tres fallos y [verde](https://github.com/JJSILVA21/ReservaU---PSet---4/commit/b51f3fe) con cuatro pruebas aprobadas. Antes de las 18:00 un estudiante puede reservar una cancha libre. La prioridad del capitán solo resuelve solicitudes coincidentes. |
+| TDD [#46](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/46) · RNF-14 | [Rojo](https://github.com/JJSILVA21/ReservaU---PSet---4/commit/bc330fe) con cinco fallos y [verde](https://github.com/JJSILVA21/ReservaU---PSet---4/commit/2abdaa9) con cinco pruebas aprobadas. El servicio recibe los puertos de caché, notificaciones y pagos. |
+| Lista de espera [#13](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/13) | La [prueba de regresión](https://github.com/JJSILVA21/ReservaU---PSet---4/commit/1bb24e5) detectó que el titular podía entrar en su propia lista. La [corrección](https://github.com/JJSILVA21/ReservaU---PSet---4/commit/156f9ad) rechaza esa inscripción. |
+| CI | En la [ejecución roja](https://github.com/JJSILVA21/ReservaU---PSet---4/actions/runs/49693309033) falló `calidad` y se omitió `punta_a_punta`. En la [ejecución verde de dev](https://github.com/JJSILVA21/ReservaU---PSet---4/actions/runs/50437463571) se completó el despliegue automático. |
+| Producción | El [PR #49](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/49) promovió `dev` a `main`. La [ejecución de producción](https://github.com/JJSILVA21/ReservaU---PSet---4/actions/runs/50437959387) registra la aprobación del entorno, el [despliegue](https://github.com/JJSILVA21/ReservaU---PSet---4/actions/runs/50437959387/job/155628367048) y la [verificación](https://github.com/JJSILVA21/ReservaU---PSet---4/actions/runs/50437959387/job/155628755543). |
+| Recuperación · RNF-21 | [Rollback #1](https://github.com/JJSILVA21/ReservaU---PSet---4/actions/runs/50438619543) de `92c6784` a `97a0efa` en 3 min 14 s, con aprobación incluida. [Humo](https://github.com/JJSILVA21/ReservaU---PSet---4/actions/runs/50438619543/job/155630072641) detectó primero el SHA anterior y esperó al solicitado. |
+| Restauración | [Rollback #2](https://github.com/JJSILVA21/ReservaU---PSet---4/actions/runs/50439005946) devolvió producción a `92c6784`. La [comprobación final](https://github.com/JJSILVA21/ReservaU---PSet---4/actions/runs/50439005946/job/155630815735) verificó el SHA de la API y HTTP 200 de la web. |
 
 ### Servicios y versiones
 
-| Ambiente | API en Render | Web en Render | Imágenes previstas |
+| Ambiente | Web | API | Versión de referencia del #49 |
 |---|---|---|---|
-| dev | `reservau-api-dev` | `reservau-web-dev` | SHA de dev y tag `dev` |
-| prod | `reservau-api-prod` | `reservau-web-prod` | SHA de main y tag `prod` |
+| Desarrollo | [reservau-webdev](https://reservau-webdev.onrender.com) | [reservau-apidev/health](https://reservau-apidev.onrender.com/health) | [7a8cad2](https://github.com/JJSILVA21/ReservaU---PSet---4/commit/7a8cad2) |
+| Producción | [reservau-webprod](https://reservau-webprod.onrender.com) | [reservau-apiprod/health](https://reservau-apiprod.onrender.com/health) | [92c6784](https://github.com/JJSILVA21/ReservaU---PSet---4/commit/92c6784) |
 
-Los nombres identifican los servicios de diseño. Las URL públicas y la publicación de los paquetes aún no están verificadas. El pipeline define `ghcr.io/jjsilva21/reservau-api` y `ghcr.io/jjsilva21/reservau-web`. Cada ambiente usa sus propias variables `API_URL` y `WEB_URL` y una base PostgreSQL independiente.
+Imágenes de [API](https://ghcr.io/jjsilva21/reservau-api) y [web](https://ghcr.io/jjsilva21/reservau-web). Para descargar la versión de producción del #49 con acceso de lectura a GHCR:
 
-Para verificar una versión se consulta `GET /health` y se compara el campo `sha` con el commit esperado. La API y la web deben responder HTTP 200 en menos de cinco minutos. Para recuperar producción, se selecciona en Actions el flujo de rollback, se introduce el SHA de ambas imágenes existentes y otro integrante aprueba el despliegue. Se registra el tiempo hasta que termina `humo` y se repite la verificación al restaurar la versión de main.
+```bash
+SHA=92c6784264587e60bc888cb19b454be0270cd017
+docker pull ghcr.io/jjsilva21/reservau-api:$SHA
+docker pull ghcr.io/jjsilva21/reservau-web:$SHA
+```
+
+Tras cada integración, comparar `sha` en `/health` con `git ls-remote origin refs/heads/dev refs/heads/main` según el ambiente. El job `humo` espera hasta cinco minutos. Solo comprueba el estado HTTP de la web, cuyo despliegue usa la misma etiqueta SHA que la API.
+
+Para recuperar una versión, abrir [Rollback](https://github.com/JJSILVA21/ReservaU---PSet---4/actions/workflows/rollback.yml), elegir **Run workflow** sobre `main` e introducir el SHA completo de las dos imágenes ya publicadas. Otro integrante aprueba `prod`. Verificar `humo` y repetir con el SHA actual de `main` para restaurar la última versión. El proceso reutiliza las imágenes y conserva los datos de PostgreSQL.
 
 ## Pruebas
 
-Los comandos siguientes corresponden a las ramas de pruebas. La revisión a7c0e2f aún no incluye esos archivos. Usar un entorno virtual con las dependencias de la API, `pytest` y `pytest-cov`. Ejecutar cada bloque desde la raíz del repositorio.
-
-**Aislamiento.** El fixture del PR #12 vacía las tablas de reservas e idempotencia. Solo debe recibir una base de pruebas desechable. El comando limita la asignación de `DATABASE_URL` al proceso de pytest.
+Desde la raíz, usar Python 3.12, Docker y una terminal Bash. La base temporal de integración es independiente de Compose. **Las pruebas de dos instancias vacían tablas.** Usar únicamente una base desechable.
 
 ```bash
-# Unitarias
-(cd implementacion && python -m pytest tests/unitarias -v --durations=0)
-
-# Integración con una base de pruebas dedicada
-(cd implementacion && DATABASE_URL="${TEST_DATABASE_URL:?Falta la base de pruebas}" python -m pytest tests/integracion -v --durations=0)
-
-# Cobertura conjunta de unitarias e integración
-(cd implementacion && DATABASE_URL="${TEST_DATABASE_URL:?Falta la base de pruebas}" python -m pytest tests/unitarias tests/integracion --cov=dominio --cov=casos_de_uso --cov-fail-under=80)
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r implementacion/requirements.txt pytest pytest-cov ruff
+docker run -d --rm --name reservau-test -p 127.0.0.1:55432:5432 -e POSTGRES_PASSWORD=localtest postgres:16
+until docker exec reservau-test pg_isready -U postgres; do sleep 1; done
+export TEST_DATABASE_URL=postgresql://postgres:localtest@127.0.0.1:55432/postgres
+cd implementacion
+ruff check .
+python -m pytest tests/unitarias
+python -m pytest tests/integracion
+python -m pytest -m "not e2e" --cov=dominio --cov=casos_de_uso --cov-report=term-missing --cov-fail-under=80
+cd ..
+docker stop reservau-test
+unset TEST_DATABASE_URL
 ```
 
-Para las pruebas de punta a punta del PR #11, levantar la API y PostgreSQL con Compose. Esperar a que la API responda antes de iniciar la suite.
+Para las pruebas de punta a punta, liberar primero los puertos 8000 y 8501 con `docker compose down` si sigue abierta la aplicación local. Desde la raíz y con el mismo entorno virtual activo, usar un proyecto de Compose separado. Las pruebas crean reservas a través de HTTP.
 
 ```bash
-docker compose -p reservau up -d --build
-curl -fsS http://localhost:8000/health
-(cd implementacion && API_URL=http://localhost:8000 python -m pytest -m e2e -v --durations=0)
-docker compose -p reservau down
+docker compose -p reservau-e2e up -d --build
+API_URL=http://localhost:8000 python -m pytest -m e2e
+docker compose -p reservau-e2e down
 ```
 
-| Nivel | Resultado reportado en la rama | Tiempo de la suite |
-|---|---|---|
-| Unitarias | [#21](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/21) · 4 pruebas exitosas | 0,02 s |
-| Integración | [#32](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/32) · 15 pruebas exitosas con una advertencia. [#12](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/12) · 4 pruebas de pagos exitosas | 1,11 s para el #32 |
-| Punta a punta | [#11](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/11) · 13 pruebas exitosas y 7 excluidas por el marcador | Sin medición publicada |
+### Resultados del [CI de producción](https://github.com/JJSILVA21/ReservaU---PSet---4/actions/runs/50437959387)
 
-Estos recuentos provienen de ejecuciones distintas. El [#34](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/34) reporta 18 pruebas exitosas con PostgreSQL temporal y una cobertura local del **90,51 %** al combinar los cambios de los PR #21, #32 y #34. La medición supera el mínimo del 80 % y queda pendiente de confirmación en CI.
+| Nivel | Aprobadas | Tiempo | Evidencia |
+|---|---:|---:|---|
+| Unitarias | 24 | ≈ 0,12 s | [calidad](https://github.com/JJSILVA21/ReservaU---PSet---4/actions/runs/50437959387/job/155627084239) · siete archivos |
+| Integración | 37 | ≈ 1,85 s | [calidad](https://github.com/JJSILVA21/ReservaU---PSet---4/actions/runs/50437959387/job/155627084239) · 15 de API, 18 de contrato y 4 de dos instancias |
+| Punta a punta | 13 | 1,09 s | [punta_a_punta](https://github.com/JJSILVA21/ReservaU---PSet---4/actions/runs/50437959387/job/155627387003) · HTTP contra Compose |
+
+**74 pruebas aprobadas y 91,31 % de cobertura** en `dominio` y `casos_de_uso`. El mínimo exigido es 80 %. Pytest reportó 3,01 s para las 61 pruebas de `calidad` juntas. Los tiempos por nivel dentro de ese job se estiman con las marcas del log UTC desde la selección (03:31:12.802) hasta el último archivo de integración (03:31:14.655) y el último de unitarias (03:31:14.775). El total de pytest incluye también preparación y cierre.
 
 ### Escenarios del PSet 3
 
-[E2E](https://github.com/JJSILVA21/ReservaU---PSet---4/blob/test/e2e-reservas/implementacion/tests/e2e/test_reservas_e2e.py) corresponde a `test_reservas_e2e.py`. [Pagos](https://github.com/JJSILVA21/ReservaU---PSet---4/blob/test/multi-instancia-pagos/implementacion/tests/integracion/test_dos_instancias_pagos.py) corresponde a `test_dos_instancias_pagos.py`. Las funciones de simulación identifican el comportamiento original. Una cobertura parcial exige comprobar aparte los casos indicados.
-
-| Escenario | Nivel y justificación | Archivo o cobertura comprobada |
+| Escenario | Nivel y razón | Archivo |
 |---|---|---|
-| 1. Búsqueda por nivel | E2E para comparar los recursos devueltos por HTTP en cada nivel | E2E · [#11](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/11) |
-| 2. Cancha y mitades | E2E para comprobar que una reserva incompatible deja intacto el calendario | E2E · [#11](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/11) |
-| 3. Límite diario | E2E para enfrentar dos solicitudes simultáneas por el último cupo | E2E · [#11](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/11) |
-| 4. Oferta vencida y aceptada | Unitaria con reloj simulado para vencer la oferta a los 15 minutos | E2E · [#11](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/11) cubre aceptación. Falta vencimiento de `lista_de_espera()`. |
-| 5. Caché | Unitaria con reloj simulado y contador de lecturas para detectar datos obsoletos | `cache()` sin prueba equivalente verificada |
-| 6. Caída y recuperación de SMS | Unitaria con proveedor simulado para controlar reintentos y mensajes muertos | `notificaciones()` sin prueba equivalente verificada |
-| 7. Respuestas de cobro perdidas | Integración con pasarela simulada para contar cargos tras dos pérdidas | E2E y Pagos cubren reenvíos. Falta verificar las dos pérdidas de `cobro(False)`. |
-| 8. Reembolso y retención | Unitaria con reloj simulado y procesamiento de cola para comparar ambas ventanas | E2E · [#11](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/11) cubre cancelación. Falta verificar ambos resultados de `liquidaciones()`. |
-| 9. Compatibilidad móvil | E2E para comparar las representaciones de la misma reserva en v1 y v2 | E2E · [#11](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/11) |
-| 10. Caída durante el cobro | Integración con dos instancias FastAPI, una base compartida y una pasarela para detectar duplicados | Pagos · [#12](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/12) |
-| 11. Contrato de persistencia | Integración con una fixture parametrizada para memoria, SQLite y PostgreSQL | `comparar_repositorios()` compara memoria y SQLite. Falta verificar el contrato en los tres motores. |
+| 1. Búsqueda por nivel | E2E compara las respuestas HTTP por nodo del campus. | [test_reservas_e2e.py](implementacion/tests/e2e/test_reservas_e2e.py) |
+| 2. Cancha y mitades | E2E comprueba que un conflicto deja intacto el calendario. | [test_reservas_e2e.py](implementacion/tests/e2e/test_reservas_e2e.py) |
+| 3. Límite diario | E2E enfrenta solicitudes simultáneas por el último cupo. | [test_reservas_e2e.py](implementacion/tests/e2e/test_reservas_e2e.py) |
+| 4. Lista de espera | Una prueba unitaria controla el vencimiento y la reasignación. E2E acepta la oferta por HTTP. | [test_lista_espera.py](implementacion/tests/unitarias/test_lista_espera.py) y [test_reservas_e2e.py](implementacion/tests/e2e/test_reservas_e2e.py) |
+| 5. Caché | Integración comprueba la invalidación al reservar y cancelar. | [test_api_reservau.py](implementacion/tests/integracion/test_api_reservau.py) |
+| 6. Fallo de SMS | Integración simula la recuperación del proveedor y el tercer fallo que agota los reintentos. | [test_api_reservau.py](implementacion/tests/integracion/test_api_reservau.py) |
+| 7. Pérdida de respuestas | Integración pierde dos respuestas y cuenta los cargos. E2E comprueba la reutilización de la clave. | [test_api_reservau.py](implementacion/tests/integracion/test_api_reservau.py) y [test_reservas_e2e.py](implementacion/tests/e2e/test_reservas_e2e.py) |
+| 8. Reembolso y retención | Integración procesa la cola y compara cancelación a tiempo y ausencia. | [test_api_reservau.py](implementacion/tests/integracion/test_api_reservau.py) |
+| 9. Compatibilidad móvil | E2E consulta la misma reserva desde v1 y v2. | [test_reservas_e2e.py](implementacion/tests/e2e/test_reservas_e2e.py) |
+| 10. Caída durante el pago | Integración reintenta en otra instancia con la misma base y comprueba que hay un único cargo. | [test_dos_instancias_pagos.py](implementacion/tests/integracion/test_dos_instancias_pagos.py) |
+| 11. Persistencia | Integración aplica el mismo contrato de transacción y concurrencia a memoria, SQLite y PostgreSQL. | [test_contrato_repositorios.py](implementacion/tests/integracion/test_contrato_repositorios.py) |
 
 ## Decisiones de operación
 
-| Decisión objetivo | Requisito | Alternativa descartada | Qué se rompe sin ella | Ubicación prevista |
+| Decisión | Requisito | Alternativa descartada | Qué se rompe sin ella | Configuración |
 |---|---|---|---|---|
 | Ramas cortas desde dev y promoción a main | RNF-16/17 | Integración al final | Los conflictos aparecen tarde | GitHub, rama por defecto y origen |
 | Aprobación y checks sin excepciones | RNF-16 | Push directo | Se puede reducir la ventana de cancelación sin revisión | Reglas de dev y main |
@@ -258,11 +286,15 @@ Estos recuentos provienen de ejecuciones distintas. El [#34](https://github.com/
 
 ### 1. Integración continua
 
-La mediana se calcula ordenando las horas entre created_at y merged_at de todos los PR fusionados en dev, sin incluir PR abiertos ni promociones a main. Para un número par se promedian las dos duraciones centrales. En la revisión inicial, los PR #1 a #3 ya estaban fusionados. Los tres se abrieron el 12 de diciembre y se fusionaron el 15. El #2 partió de la rama del #1 y el #3 de la del #2. GitHub cambió sus bases a dev al integrar sus dependencias. Las fechas relativas de GitHub no permiten atribuir el mayor retraso ni calcular horas exactas. Para un cambio de varios días, integraríamos partes compatibles y probadas detrás de una bandera desactivada en producción. La retiraríamos al completar la migración.
+Hasta el [#49](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/49), la mediana de los 26 PR fusionados fue **9,23 h**. Ordenamos las diferencias entre `merged_at` y `created_at` de GitHub y promediamos los dos valores centrales ([#28](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/28) y [#25](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/25)). Si se excluyen las promociones #44 y #49, la mediana de los 24 PR hacia `dev` fue **9,36 h**.
+
+El [#2](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/2) tardó **76 h 11 min 2 s**. El adaptador PostgreSQL partía del cambio de FastAPI del [#1](https://github.com/JJSILVA21/ReservaU---PSet---4/pull/1). Ambos estuvieron abiertos en paralelo y el #2 se fusionó 4 min 9 s después del #1. La dependencia explica el orden de integración. El historial no permite atribuir toda la espera a una sola causa.
+
+Para un cambio de varios días, integraríamos primero el contrato compatible y luego la implementación en PR pequeños con pruebas. Mantendríamos la función desactivada en producción mediante una bandera hasta validar el flujo completo en desarrollo.
 
 ### 2. Entrega y despliegue continuos
 
-El diseño de dev corresponde a despliegue continuo porque cada integración validada se publica automáticamente. Producción corresponde a entrega continua porque queda lista para desplegar y espera autorización. La revisión de código comprueba el cambio. La aprobación operativa considera el SHA, la salud de los servicios, el momento y la posibilidad de volver atrás.
+El flujo de dev corresponde a despliegue continuo porque cada integración validada se publica automáticamente. Producción corresponde a entrega continua porque queda lista para desplegar y espera autorización. La revisión de código comprueba el cambio. La aprobación operativa considera el SHA, la salud de los servicios, el momento y la posibilidad de volver atrás.
 
 ### 3. Versionado
 
@@ -286,28 +318,17 @@ El PSet 3 estima 20 lecturas y 1,5 escrituras por estudiante en la hora de inscr
 
 ## Verificación por incidente
 
-Estos criterios describen cómo verificar cada control. Una ejecución solo acredita el resultado cuando existe un registro consultable del repositorio o del entorno correspondiente.
+Las reglas de [protección de ramas](docs/ci-cd.md#6-protección-de-ramas) exigen revisión y los checks `calidad` y `punta_a_punta`. En `main`, `origen` comprueba además que el PR venga de `dev`. El [pipeline](.github/workflows/ci.yml) y las [ejecuciones enlazadas](#evidencias) permiten seguir cada control. Ante una regresión de código se aplica el [rollback](.github/workflows/rollback.yml) del SHA anterior. El ejercicio medido tomó 3 min 14 s frente al límite de 10 min.
 
-### 01 · Cancelación del capitán  /  RF-17 a RF-19 · RNF-16
-Con reloj simulado, cancelar como capitán a 24 h exactas y a 23 h 59 min. Esperar cancelación a tiempo y no-show, respectivamente. A 3 h, un estudiante regular cancela a tiempo y el capitán no. Nivel unitario. Conservar el resultado de calidad y las reglas de ambas ramas. Si se publica la regresión, restaurar el SHA anterior mediante RNF-21.
-
-### 02 · Límite diario  /  RF-40 · RNF-10 y RNF-17
-Con una reserva activa, lanzar dos solicitudes simultáneas en franjas distintas para el mismo estudiante, recurso y día. Debe prosperar solo una. Conservar la ejecución de integración en calidad y el contrato de los tres repositorios. Ante una regresión, revertir y auditar las reservas excedentes.
-
-### 03 · Python incompatible  /  RNF-02 y RNF-18
-Levantar Compose en limpio y ejecutar punta_a_punta. Contrastar el SHA de la imagen publicada con el del servicio. Conservar logs de construcción y humo. Si no arranca, recuperar las imágenes anteriores.
-
-### 04 · Datos de prueba  /  RNF-19
-Comparar destinos de conexión sin mostrar credenciales y verificar el aislamiento de una reserva de dev. Conservar la configuración censurada y el resultado. Si existe contaminación, detener las pruebas, corregir el destino y reconciliar los registros afectados.
-
-### 05 · Credenciales  /  RNF-20
-Revisar historial y configuración por ambiente antes de publicar. Conservar el informe sin valores. Ante exposición, revocar y rotar las credenciales, actualizar los servicios y verificar el acceso. Un rollback de imagen no revoca secretos.
-
-### 06 · Recuperación  /  RF-53 · RNF-21
-Conservar el enlace a rollback.yml, SHA inicial y recuperado, aprobación, duración y resultado de humo. Volver al último SHA de main y verificar ambos servicios.
-
-### 07 · Versión desplegada  /  RF-52 · RNF-22
-Comparar /health con dev o main según ambiente. Conservar respuestas y registro de humo. Si divergen, revisar imgURL y desplegar el SHA correcto o recuperar el último válido.
+| Incidente | Prevención y evidencia | Acción adicional |
+|---|---|---|
+| Cancelación del capitán · RF-17 a RF-19, RNF-16 | [Prueba unitaria](implementacion/tests/unitarias/test_cancelacion.py) en `calidad`. A 24 h se cancela, a 23 h 59 min y a 12 h se registra ausencia. Cambiar a 2 h rompe los dos últimos casos e impide la fusión. | Revisar garantías afectadas. |
+| Cupo diario · RF-40, RNF-17 | [Contrato concurrente](implementacion/tests/integracion/test_contrato_repositorios.py) en `calidad` y [escenario 3](implementacion/tests/e2e/test_reservas_e2e.py) en `punta_a_punta`. | Auditar los cupos excedidos. |
+| Python incompatible · RNF-18 | `punta_a_punta` levanta [Compose](docker-compose.yml). Antes de subir las imágenes, `publicar` arranca la API y prueba su salud. | Recuperar las imágenes validadas. |
+| Datos de prueba · RNF-19 | PostgreSQL temporal en CI y [bases separadas](docs/ci-cd.md) en Render. Verificar que un identificador creado en desarrollo no exista en producción. | Aislar la conexión errónea y reconciliar datos. |
+| Credenciales · RNF-20 | [.env.example](.env.example) identifica las variables. Revisar el diff y el historial sin reproducir valores. Los checks de pruebas no detectan todos los secretos. | Revocar y rotar la credencial. Cambiar de imagen no la invalida. |
+| Recuperación · RF-53, RNF-21 | [Rollback y restauración](#evidencias) con verificación de imágenes, aprobación de producción y humo. | Comprobar ambos servicios antes de cerrar el incidente. |
+| Versión incorrecta · RF-52, RNF-22 | El job `humo` contrasta el SHA de la API y el HTTP 200 de la web en cinco minutos. | Revisar `imgURL` y recuperar el último SHA válido. |
 
 ## ¿Qué pasó con la Facade?
 
@@ -330,9 +351,9 @@ En el PSet 2, `ReservaFacade` era la entrada para reservar, cancelar y bloquear.
 
 En producción, cada partición tendría una réplica sincronizada para asumir las escrituras si falla su primaria. La partición y la replicación son propuestas de producción. La simulación usa memoria o SQLite.
 
-**Caché y CDN.** Se guarda la disponibilidad por espacio, fecha y franja durante 30 segundos. Si el dato no está en caché, se consulta el repositorio y se guarda el resultado. Al ocupar o liberar una franja, se borran las entradas afectadas para reflejar el cambio enseguida. en este caso, el plazo de 30 segundos limita el desfase si se retrasa la invalidación. Por otro lado, el CDN sive fotos y mapas desde ubicaciones cercanas a los usuarios; la caché de la aplicación guarda resultados de disponibilidad.
+**Caché y CDN.** Se guarda la disponibilidad por espacio, fecha y franja durante 30 segundos. Si el dato no está en caché, se consulta el repositorio y se guarda el resultado. Al ocupar o liberar una franja, se borran las entradas afectadas para reflejar el cambio enseguida. En este caso, el plazo de 30 segundos limita el desfase si se retrasa la invalidación. Por otro lado, un CDN serviría fotos y mapas desde ubicaciones cercanas a los usuarios; la caché de la aplicación guarda resultados de disponibilidad.
 
-**Eventos y colas.** Dentro del proceso, el Observer avisa a la caché y a la lista de espera cuando se ocupa o se libera una franja. Si falla la actualización de la caché, la confirmación vuelve a consultar el calendario. En producción, se guardaría el evento con el cambio de reserva para poder reenviarlo si un receptor falla o corre en otro servidor. Las notificaciones van por cola. i falla el envío, se reintenta y al tercer fallo el mensaje queda en una cola de revisión. La reserva sigue confirmada. Los resultados de cancelación también van por cola a Pagos, que puede procesarlos cuando vuelva a estar disponible.
+**Eventos y colas.** Dentro del proceso, el Observer avisa a la caché y a la lista de espera cuando se ocupa o se libera una franja. Si falla la actualización de la caché, la confirmación vuelve a consultar el calendario. En producción, se guardaría el evento con el cambio de reserva para poder reenviarlo si un receptor falla o corre en otro servidor. Las notificaciones van por cola. Si falla el envío, se reintenta y al tercer fallo el mensaje queda en una cola de revisión. La reserva sigue confirmada. Los resultados de cancelación también van por cola a Pagos, que puede procesarlos cuando vuelva a estar disponible.
 
 ## Contrato REST
 
@@ -359,7 +380,7 @@ En producción, cada partición tendría una réplica sincronizada para asumir l
 
 | Decisión | Requisito | Alternativa descartada | Qué se rompe sin ella | Clases y métodos |
 |---|---|---|---|---|
-| Arquitectura hexagonal | RNF-14 | Poner la base de datos y el SMS en el dominio | Cambiar de proveedor obliga a tocar las reglas. | `ReservaU`, `RepositorioReservas`, `Notificador` |
+| Arquitectura hexagonal | RNF-14 | Poner la base de datos y el SMS en el dominio | Cambiar de proveedor obliga a tocar las reglas. | [`ReservaU`](implementacion/casos_de_uso/servicio.py) y [puertos](implementacion/casos_de_uso/puertos.py) de repositorio, reloj, caché, notificaciones y pagos |
 | Calendario | RF-39, RF-40 | Contar reservas antes de guardar | Dos solicitudes a la vez pueden superar el cupo. | `Calendario.agregar`, `RepositorioSQLite.transaccion` |
 | Lista de espera | RF-41, RF-42 | Dejar que cualquiera reclame el turno | Se pierde el orden o se acepta una oferta vencida. | `ListaEspera.ofrecer`, `ListaEspera.cerrar` |
 | Garantía | RF-43, RF-44 | Manejar los pagos dentro de Reservas | Reservas y Pagos pueden aplicar resultados distintos al mismo cobro. | `Garantia.liquidar`, `Pagos.procesar` |
