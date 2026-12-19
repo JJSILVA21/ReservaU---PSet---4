@@ -213,6 +213,10 @@ class Calendario:
         return not any(r.estado == "CONFIRMADA" and r.franja.solapa(franja)
                        for r in self._reservas)
 
+    def reservada_por(self, estudiante, franja):
+        return any(r.estado == "CONFIRMADA" and r.estudiante == estudiante and r.franja.solapa(franja)
+                   for r in self._reservas)
+
     def agregar(self, reserva):
         if self.recurso not in reserva.calendarios or reserva.estado != "CONFIRMADA":
             raise Conflicto("La reserva no corresponde a este calendario.")
