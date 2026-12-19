@@ -62,13 +62,11 @@ class ReservaU:
     def _validar(self, estudiante, rol, recurso, franja, reservas):
         if not isinstance(estudiante, str) or not estudiante.strip():
             raise ValueError("Falta el identificador del solicitante.")
-        tipo_reserva = FabricaReservas.tipo(rol)
+        FabricaReservas.tipo(rol)
         if franja.comienzo() < self.reloj.ahora():
             raise ValueError("La fecha o la franja ya pasó.")
         if not self._abierto(recurso, franja) or not recurso.admite(franja):
             raise ValueError("La duración o el horario no están permitidos.")
-        if recurso.tipo == "cancha" and not tipo_reserva.prioridad.permite_reservar(franja):
-            raise Conflicto("La franja está reservada para equipos oficiales.")
         fin = suspension_vigente(reservas.values(), estudiante, self.reloj.ahora())
         if fin:
             raise Conflicto(f"Solicitante suspendido hasta {fin.isoformat()}.")
@@ -116,10 +114,11 @@ class ReservaU:
         if espacio.tipo != "cancha":
             return self._reservar(estudiante, espacio, franja, rol)
 
+        prioridad = FabricaReservas.tipo(rol).prioridad.tiene_prioridad(franja)
         respuesta = Future()
         with self._lock_solicitudes:
             primera = not self._solicitudes_cancha
-            self._solicitudes_cancha.append((estudiante, espacio, franja, rol, respuesta))
+            self._solicitudes_cancha.append((prioridad, estudiante, espacio, franja, rol, respuesta))
 
         if primera:
             Event().wait(self.ventana_coincidencia_segundos)
@@ -127,8 +126,8 @@ class ReservaU:
                 with self._lock_solicitudes:
                     solicitudes = self._solicitudes_cancha
                     self._solicitudes_cancha = []
-                solicitudes.sort(key=lambda solicitud: solicitud[3] != "capitan")
-                for titular, cancha, horario, tipo, resultado in solicitudes:
+                solicitudes.sort(key=lambda solicitud: solicitud[0], reverse=True)
+                for _, titular, cancha, horario, tipo, resultado in solicitudes:
                     try:
                         reserva = self._reservar(titular, cancha, horario, tipo)
                     except Exception as error:
