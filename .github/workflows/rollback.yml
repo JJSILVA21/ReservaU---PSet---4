@@ -17,17 +17,21 @@ jobs:
     name: verificar
     runs-on: ubuntu-latest
     steps:
-      - name: Revisar que existan las imagenes
+      - name: Revisar el SHA y que existan las imagenes
+        env:
+          SHA: ${{ inputs.sha }}
+          OWNER_REPO: ${{ github.repository_owner }}
+          ACTOR: ${{ github.actor }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          SHA="${{ inputs.sha }}"
-          if [ ${#SHA} -ne 40 ]; then
-            echo "ERROR: el SHA debe tener 40 caracteres."
+          if ! echo "$SHA" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "ERROR: el SHA debe tener 40 caracteres hexadecimales en minusculas."
             exit 1
           fi
-          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
-          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
-          docker manifest inspect ghcr.io/$OWNER/reservau-api:$SHA > /dev/null
-          docker manifest inspect ghcr.io/$OWNER/reservau-web:$SHA > /dev/null
+          OWNER=$(echo "$OWNER_REPO" | tr '[:upper:]' '[:lower:]')
+          echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          docker manifest inspect "ghcr.io/$OWNER/reservau-api:$SHA" > /dev/null
+          docker manifest inspect "ghcr.io/$OWNER/reservau-web:$SHA" > /dev/null
 
   desplegar:
     name: desplegar
@@ -44,27 +48,37 @@ jobs:
       web_url: ${{ steps.urls.outputs.web_url }}
     steps:
       - name: Mover el tag prod al SHA elegido
+        env:
+          SHA: ${{ inputs.sha }}
+          OWNER_REPO: ${{ github.repository_owner }}
+          ACTOR: ${{ github.actor }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
-          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
-          docker buildx imagetools create -t ghcr.io/$OWNER/reservau-api:prod ghcr.io/$OWNER/reservau-api:${{ inputs.sha }}
-          docker buildx imagetools create -t ghcr.io/$OWNER/reservau-web:prod ghcr.io/$OWNER/reservau-web:${{ inputs.sha }}
+          OWNER=$(echo "$OWNER_REPO" | tr '[:upper:]' '[:lower:]')
+          echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          docker buildx imagetools create -t "ghcr.io/$OWNER/reservau-api:prod" "ghcr.io/$OWNER/reservau-api:$SHA"
+          docker buildx imagetools create -t "ghcr.io/$OWNER/reservau-web:prod" "ghcr.io/$OWNER/reservau-web:$SHA"
       - name: Desplegar en Render las imagenes existentes
         env:
+          SHA: ${{ inputs.sha }}
+          OWNER_REPO: ${{ github.repository_owner }}
           HOOK_API: ${{ secrets.RENDER_DEPLOY_HOOK_API }}
           HOOK_WEB: ${{ secrets.RENDER_DEPLOY_HOOK_WEB }}
         run: |
-          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
-          API_IMG=$(echo -n "ghcr.io/$OWNER/reservau-api:${{ inputs.sha }}" | sed 's/\//%2F/g; s/:/%3A/g')
-          WEB_IMG=$(echo -n "ghcr.io/$OWNER/reservau-web:${{ inputs.sha }}" | sed 's/\//%2F/g; s/:/%3A/g')
+          OWNER=$(echo "$OWNER_REPO" | tr '[:upper:]' '[:lower:]')
+          API_IMG=$(echo -n "ghcr.io/$OWNER/reservau-api:$SHA" | sed 's/\//%2F/g; s/:/%3A/g')
+          WEB_IMG=$(echo -n "ghcr.io/$OWNER/reservau-web:$SHA" | sed 's/\//%2F/g; s/:/%3A/g')
           echo "Inicio del rollback: $(date -u)"
           curl -fsS -X POST "$HOOK_API&imgURL=$API_IMG"
           curl -fsS -X POST "$HOOK_WEB&imgURL=$WEB_IMG"
       - name: URLs para humo
         id: urls
+        env:
+          API_URL: ${{ vars.API_URL }}
+          WEB_URL: ${{ vars.WEB_URL }}
         run: |
-          echo "api_url=${{ vars.API_URL }}" >> $GITHUB_OUTPUT
-          echo "web_url=${{ vars.WEB_URL }}" >> $GITHUB_OUTPUT
+          echo "api_url=$API_URL" >> "$GITHUB_OUTPUT"
+          echo "web_url=$WEB_URL" >> "$GITHUB_OUTPUT"
 
   humo:
     name: humo
