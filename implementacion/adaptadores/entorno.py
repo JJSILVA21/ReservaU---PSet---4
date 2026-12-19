@@ -2,6 +2,7 @@ from copy import deepcopy
 
 from adaptadores.externos import FabricaSedeNorte, FabricaSedeSur, PasarelaSimulada, RelojSimulado
 from adaptadores.repositorios import RepositorioMemoria, RepositorioSQLite
+from adaptadores.servicios import CacheDisponibilidad, ColaNotificaciones, Pagos
 from casos_de_uso.servicio import ReservaU
 from dominio.modelo import CanchaDivisible, Grupo, Recurso
 
@@ -66,4 +67,8 @@ def crear_servicio(backend="memoria", archivo=":memory:", reloj=None):
     sedes = {"NORTE": FabricaSedeNorte(), "SUR": FabricaSedeSur()}
     horarios = {sede: fabrica.crear_validador_horario() for sede, fabrica in sedes.items()}
     proveedores = {sede: fabrica.crear_notificador() for sede, fabrica in sedes.items()}
-    return EntornoSimulado(repositorio, reloj or RelojSimulado(), catalogo(), horarios, proveedores, PasarelaSimulada())
+    reloj = reloj or RelojSimulado()
+    return EntornoSimulado(repositorio, reloj, catalogo(), horarios,
+                           cache=CacheDisponibilidad(reloj),
+                           avisos=ColaNotificaciones(proveedores),
+                           pagos=Pagos(PasarelaSimulada()))
