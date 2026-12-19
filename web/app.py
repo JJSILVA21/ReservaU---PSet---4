@@ -1,16 +1,21 @@
 import uuid
-import streamlit as st
+from datetime import date, timedelta
 
+import streamlit as st
 from cliente import ClienteReservaU, ErrorAPI
 
 st.set_page_config(page_title="ReservaU", layout="wide")
 
 cliente = ClienteReservaU()
 
-if "idemp_reserva" not in st.session_state:
-    st.session_state["idemp_reserva"] = str(uuid.uuid4())
-if "idemp_pago" not in st.session_state:
-    st.session_state["idemp_pago"] = str(uuid.uuid4())
+fecha_sugerida = (date.today() + timedelta(days=2)).isoformat()
+
+
+def clave_solicitud(operacion, *datos):
+    claves = st.session_state.setdefault(operacion, {})
+    if datos not in claves:
+        claves[datos] = str(uuid.uuid4())
+    return claves[datos]
 
 
 def manejar_error(error: ErrorAPI):
@@ -44,11 +49,6 @@ rol_seleccionado = st.sidebar.selectbox(
     ["estudiante", "capitan", "administrador"],
 )
 
-if st.sidebar.button("Generar nuevas claves de idempotencia"):
-    st.session_state["idemp_reserva"] = str(uuid.uuid4())
-    st.session_state["idemp_pago"] = str(uuid.uuid4())
-    st.sidebar.success("Claves renovadas.")
-
 st.title("ReservaU - Gestión de Espacios")
 
 tabs = st.tabs([
@@ -64,8 +64,8 @@ tabs = st.tabs([
 with tabs[0]:
     st.subheader("Consultar disponibilidad")
     with st.form("form_disponibilidad"):
-        nodo = st.text_input("Nodo o recurso (ej. campus, sede, cancha-1)", value="campus")
-        fecha = st.text_input("Fecha (YYYY-MM-DD)", value="2026-12-20")
+        nodo = st.text_input("Nodo o recurso (ej. campus-norte, biblioteca, sala-1)", value="campus-norte")
+        fecha = st.text_input("Fecha (YYYY-MM-DD)", value=fecha_sugerida)
         inicio = st.text_input("Hora inicio (HH:MM)", value="10:00")
         duracion = st.number_input("Duración (min)", min_value=15, step=15, value=60)
         enviar = st.form_submit_button("Buscar")
@@ -76,10 +76,10 @@ with tabs[0]:
 
 with tabs[1]:
     st.subheader("Crear reserva")
-    st.caption(f"Idempotency-Key actual: `{st.session_state['idemp_reserva']}`")
+    st.caption("Reenviar los mismos datos reutiliza la solicitud anterior.")
     with st.form("form_reserva"):
-        recurso = st.text_input("ID del recurso", value="cancha-1")
-        fecha = st.text_input("Fecha (YYYY-MM-DD)", value="2026-12-20", key="res_fecha")
+        recurso = st.text_input("ID del recurso", value="sala-1")
+        fecha = st.text_input("Fecha (YYYY-MM-DD)", value=fecha_sugerida, key="res_fecha")
         inicio = st.text_input("Hora inicio (HH:MM)", value="10:00", key="res_inicio")
         duracion = st.number_input("Duración (min)", min_value=15, step=15, value=60, key="res_dur")
         col1, col2 = st.columns(2)
@@ -88,23 +88,15 @@ with tabs[1]:
         with col2:
             nueva_clave = st.form_submit_button("Nueva solicitud (cambiar clave)")
     if nueva_clave:
-        st.session_state["idemp_reserva"] = str(uuid.uuid4())
-        st.info("Se generó una nueva Idempotency-Key para la próxima reserva.")
+        st.session_state["idemp_reserva"] = {}
+        st.info("El próximo envío se tratará como una nueva reserva.")
     if enviar:
-        res = ejecutar(
-            cliente.reservar,
-            usuario_seleccionado,
-            recurso,
-            fecha,
-            inicio,
-            int(duracion),
-            rol_seleccionado,
-            st.session_state["idemp_reserva"],
-        )
+        datos = (usuario_seleccionado, recurso, fecha, inicio, int(duracion), rol_seleccionado)
+        res = ejecutar(cliente.reservar, *datos, clave_solicitud("idemp_reserva", *datos))
         if res is not None:
             st.success("Reserva procesada.")
             st.json(res)
-            st.session_state["idemp_reserva"] = str(uuid.uuid4())
+
 with tabs[2]:
     st.subheader("Mis reservas")
     if st.button("Actualizar mis reservas"):
@@ -135,7 +127,7 @@ with tabs[2]:
 
 with tabs[3]:
     st.subheader("Registrar pago")
-    st.caption(f"Idempotency-Key actual: `{st.session_state['idemp_pago']}`")
+    st.caption("Reenviar los mismos datos reutiliza la solicitud anterior.")
     with st.form("form_pago"):
         rid_pago = st.text_input("ID de reserva", value="R-1", key="pago_rid")
         monto = st.number_input("Monto", min_value=0.0, step=1.0, value=5.0)
@@ -145,20 +137,20 @@ with tabs[3]:
         with col2:
             nueva_clave_pago = st.form_submit_button("Nuevo pago (cambiar clave)")
     if nueva_clave_pago:
-        st.session_state["idemp_pago"] = str(uuid.uuid4())
-        st.info("Se generó una nueva Idempotency-Key para el próximo pago.")
+        st.session_state["idemp_pago"] = {}
+        st.info("El próximo envío se tratará como un nuevo pago.")
     if enviar_pago:
-        res = ejecutar(cliente.pagar, rid_pago, float(monto), st.session_state["idemp_pago"])
+        datos = (rid_pago, float(monto))
+        res = ejecutar(cliente.pagar, *datos, clave_solicitud("idemp_pago", *datos))
         if res is not None:
             st.success("Pago procesado.")
             st.json(res)
-            st.session_state["idemp_pago"] = str(uuid.uuid4())
 
 with tabs[4]:
     st.subheader("Unirse a lista de espera")
     with st.form("form_espera"):
-        esp_recurso = st.text_input("ID del recurso", value="cancha-1", key="esp_rec")
-        esp_fecha = st.text_input("Fecha (YYYY-MM-DD)", value="2026-12-20", key="esp_fecha")
+        esp_recurso = st.text_input("ID del recurso", value="sala-1", key="esp_rec")
+        esp_fecha = st.text_input("Fecha (YYYY-MM-DD)", value=fecha_sugerida, key="esp_fecha")
         esp_inicio = st.text_input("Hora inicio (HH:MM)", value="10:00", key="esp_inicio")
         esp_dur = st.number_input("Duración (min)", min_value=15, step=15, value=60, key="esp_dur")
         btn_esp = st.form_submit_button("Unirme a lista de espera")
@@ -195,8 +187,8 @@ with tabs[4]:
 with tabs[5]:
     st.subheader("Reserva recurrente (solo capitán)")
     with st.form("form_recurrente"):
-        rec_recurso = st.text_input("ID de cancha", value="cancha-1", key="rec_rec")
-        rec_fecha = st.text_input("Fecha inicial (YYYY-MM-DD)", value="2026-12-20", key="rec_fecha")
+        rec_recurso = st.text_input("ID de cancha", value="cancha", key="rec_rec")
+        rec_fecha = st.text_input("Fecha inicial (YYYY-MM-DD)", value=fecha_sugerida, key="rec_fecha")
         rec_inicio = st.text_input("Hora inicio (HH:MM)", value="10:00", key="rec_inicio")
         rec_dur = st.number_input("Duración (min)", min_value=15, step=15, value=60, key="rec_dur")
         semanas = st.number_input("Semanas", min_value=1, step=1, value=2)
@@ -227,8 +219,8 @@ with tabs[6]:
         motivo = st.text_input("Motivo", value="Mantenimiento")
         blq_inicio = st.text_input("Hora inicio (HH:MM)", value="10:00", key="blq_inicio")
         blq_dur = st.number_input("Duración (min)", min_value=15, step=15, value=60, key="blq_dur")
-        blq_recurso = st.text_input("ID de recurso destino", value="cancha-1", key="blq_rec")
-        blq_fecha = st.text_input("Fecha destino (YYYY-MM-DD)", value="2026-12-20", key="blq_fecha")
+        blq_recurso = st.text_input("ID de recurso destino", value="sala-1", key="blq_rec")
+        blq_fecha = st.text_input("Fecha destino (YYYY-MM-DD)", value=fecha_sugerida, key="blq_fecha")
         blq_equipo = st.text_input("Equipo (IDs separados por coma)", value="", key="blq_eq")
         btn_blq = st.form_submit_button("Aplicar bloqueo")
     if btn_blq:
