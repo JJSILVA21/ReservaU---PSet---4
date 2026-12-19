@@ -1,0 +1,31 @@
+# Entorno local y de pruebas de punta a punta: docker compose up -d --build
+# Las credenciales por defecto son solo para la base local; en Render se usan
+# las variables de cada ambiente.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-reservau}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-reservau}
+      POSTGRES_DB: ${POSTGRES_DB:-reservau}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  api:
+    build:
+      context: implementacion
+      args:
+        GIT_SHA: ${GIT_SHA:-local}
+        APP_ENV: local
+    environment:
+      RESERVAU_BACKEND: postgres
+      DATABASE_URL: postgresql://${POSTGRES_USER:-reservau}:${POSTGRES_PASSWORD:-reservau}@db:5432/${POSTGRES_DB:-reservau}
+      PORT: 8000
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
