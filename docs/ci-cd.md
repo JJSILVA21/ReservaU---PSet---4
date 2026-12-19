@@ -80,4 +80,4 @@ Siempre se hace con el workflow, nunca desde el panel de Render.
 2. Escribir el SHA completo de la versión a recuperar.
 3. Otro integrante aprueba el ambiente `prod`.
 4. El workflow mueve el tag `prod` a ese SHA, despliega con `imgURL` sin reconstruir y corre `humo`.
-5. Después se vuelve a desplegar la última versión de `main`.
+5. Para volver a la última versión de `main`, se corre otra vez el workflow **Rollback** con el SHA del último commit de `main`. No hace falta un push ni reconstruir: la imagen de ese SHA ya existe en ghcr.io, y el despliegue también pasa por la aprobación de `prod` y por `humo`.
