@@ -42,14 +42,18 @@ class ClienteReservaU:
 
         try:
             datos = respuesta.json() if respuesta.content else {}
-        except ValueError:
-            datos = {"error": respuesta.text or "Respuesta no válida del servidor."}
+        except ValueError as exc:
+            if respuesta.status_code >= 400:
+                mensaje = respuesta.text or "Respuesta no válida del servidor."
+                raise ErrorAPI(respuesta.status_code, mensaje) from exc
+            raise ErrorAPI(502, "La API devolvió una respuesta que no es JSON válido.") from exc
 
         if respuesta.status_code >= 400:
             mensaje = datos.get("error") if isinstance(datos, dict) else str(datos)
             raise ErrorAPI(respuesta.status_code, mensaje or "Error en la solicitud.")
 
         return datos
+
 
     def buscar_disponibilidad(self, nodo: str, fecha: str, inicio: str, duracion_min: int):
         return self._solicitar(
