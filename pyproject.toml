@@ -1,0 +1,8 @@
+[tool.pytest.ini_options]
+pythonpath = ["implementacion", "."]
+testpaths = ["implementacion/tests"]
+# El job calidad corre todo menos e2e; el job punta_a_punta corre pytest -m e2e.
+addopts = "-m 'not e2e'"
+markers = [
+    "e2e: flujos completos contra la API levantada con Docker Compose (pytest -m e2e)",
+]
