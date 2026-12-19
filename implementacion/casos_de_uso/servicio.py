@@ -5,21 +5,22 @@ from dominio.modelo import (
     Bloqueo, Calendario, Conflicto, FabricaReservas, Franja, ListaEspera,
     Recurso, Reserva, ReservaRecurrenteBuilder, suspension_vigente,
 )
-from casos_de_uso.eventos import CacheDisponibilidad, ColaNotificaciones, Eventos, Pagos
-from casos_de_uso.puertos import RepositorioReservas, Reloj
+from casos_de_uso.eventos import Eventos
+from casos_de_uso.puertos import Cache, GestorPagos, Notificaciones, RepositorioReservas, Reloj
 
 
 class ReservaU:
     ventana_coincidencia_segundos = 0.05
 
-    def __init__(self, repositorio: RepositorioReservas, reloj: Reloj, campus, horarios, proveedores, pasarela):
+    def __init__(self, repositorio: RepositorioReservas, reloj: Reloj, campus, horarios,
+                 cache: Cache, avisos: Notificaciones, pagos: GestorPagos):
         self.repo = repositorio
         self.reloj = reloj
         self.nodos = {n.id: n for raiz in campus for n in raiz.recorrer()}
         self.horarios = horarios
-        self.cache = CacheDisponibilidad(reloj)
-        self.avisos = ColaNotificaciones(proveedores)
-        self.pagos = Pagos(pasarela)
+        self.cache = cache
+        self.avisos = avisos
+        self.pagos = pagos
         self.cobrar_garantia = self.pagar
         self.listas = {}
         self.siguiente_oferta = 1
@@ -62,13 +63,11 @@ class ReservaU:
     def _validar(self, estudiante, rol, recurso, franja, reservas):
         if not isinstance(estudiante, str) or not estudiante.strip():
             raise ValueError("Falta el identificador del solicitante.")
-        tipo_reserva = FabricaReservas.tipo(rol)
+        FabricaReservas.tipo(rol)
         if franja.comienzo() < self.reloj.ahora():
             raise ValueError("La fecha o la franja ya pasó.")
         if not self._abierto(recurso, franja) or not recurso.admite(franja):
             raise ValueError("La duración o el horario no están permitidos.")
-        if recurso.tipo == "cancha" and not tipo_reserva.prioridad.permite_reservar(franja):
-            raise Conflicto("La franja está reservada para equipos oficiales.")
         fin = suspension_vigente(reservas.values(), estudiante, self.reloj.ahora())
         if fin:
             raise Conflicto(f"Solicitante suspendido hasta {fin.isoformat()}.")
@@ -116,10 +115,11 @@ class ReservaU:
         if espacio.tipo != "cancha":
             return self._reservar(estudiante, espacio, franja, rol)
 
+        prioridad = FabricaReservas.tipo(rol).prioridad.tiene_prioridad(franja)
         respuesta = Future()
         with self._lock_solicitudes:
             primera = not self._solicitudes_cancha
-            self._solicitudes_cancha.append((estudiante, espacio, franja, rol, respuesta))
+            self._solicitudes_cancha.append((prioridad, estudiante, espacio, franja, rol, respuesta))
 
         if primera:
             Event().wait(self.ventana_coincidencia_segundos)
@@ -127,8 +127,8 @@ class ReservaU:
                 with self._lock_solicitudes:
                     solicitudes = self._solicitudes_cancha
                     self._solicitudes_cancha = []
-                solicitudes.sort(key=lambda solicitud: solicitud[3] != "capitan")
-                for titular, cancha, horario, tipo, resultado in solicitudes:
+                solicitudes.sort(key=lambda solicitud: solicitud[0], reverse=True)
+                for _, titular, cancha, horario, tipo, resultado in solicitudes:
                     try:
                         reserva = self._reservar(titular, cancha, horario, tipo)
                     except Exception as error:
@@ -163,7 +163,7 @@ class ReservaU:
         reserva = evento.reserva
         self.eventos.publicar(evento.nombre, reserva)
         with self.lock_pagos:
-            self.pagos.pendientes.append((reserva.id, reserva.estado))
+            self.pagos.solicitar_liquidacion(reserva.id, reserva.estado)
         self._aviso(reserva, f"Reserva {reserva.id}: {reserva.estado}.")
 
     def cancelar(self, reserva_id, estudiante, rol="estudiante"):
